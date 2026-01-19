@@ -1,8 +1,9 @@
 import { Agent } from '@strands-agents/sdk';
 import { OpenAIModel } from '@strands-agents/sdk/openai';
-import { searchDocs, searchExamples, browseWeb, validateCode } from './tools';
+import { searchDocs, searchExamples, browseWeb, validateCode, evaluateVisual } from './tools';
 import { AGENT_SYSTEM_PROMPT, buildContextPrompt } from './prompts';
 import { searchDocChunks, searchExamples as searchExamplesDb } from '../services/vectorSearch';
+import { IterationTracker, IterationAttempt, StopReason } from './iterationTracker';
 
 const model = new OpenAIModel({ 
   modelId: process.env.AGENT_MODEL || 'gpt-4o'
@@ -10,19 +11,91 @@ const model = new OpenAIModel({
 
 export const codeGenAgent = new Agent({
   model,
-  tools: [searchDocs, searchExamples, browseWeb, validateCode],
+  tools: [searchDocs, searchExamples, browseWeb, validateCode, evaluateVisual],
   systemPrompt: AGENT_SYSTEM_PROMPT
 });
 
+/**
+ * Result of code generation with iteration support
+ */
 export interface GenerateResult {
   code: string;
   validated: boolean;
   error?: string;
+  // New fields for iteration support
+  visualScore?: number;
+  totalIterations: number;
+  stopReason: StopReason;
+  iterationHistory: IterationAttempt[];
+  finalImages?: string[];
 }
 
+/**
+ * Extracts code from agent response text
+ */
+function extractCode(content: string): string {
+  const codeBlockMatch = content.match(/```python\n([\s\S]*?)```/);
+  if (codeBlockMatch) {
+    return codeBlockMatch[1].trim();
+  }
+  return content.trim();
+}
+
+/**
+ * Extracts validation result from agent response
+ */
+function extractValidationResult(text: string): { success: boolean; error?: string } {
+  const hasError = text.toLowerCase().includes('validation failed') || 
+                   text.toLowerCase().includes('could not fix');
+  return {
+    success: !hasError,
+    error: hasError ? 'Code validation failed' : undefined
+  };
+}
+
+/**
+ * Extracts visual evaluation result from agent response
+ */
+function extractVisualResult(text: string): { score: number; issues: string[]; suggestions: string[]; looksCorrect: boolean; images?: string[] } | undefined {
+  // Look for score mentions in the text
+  const scoreMatch = text.match(/score[:\s]*(\d+)/i);
+  if (!scoreMatch) {
+    return undefined;
+  }
+
+  const score = parseInt(scoreMatch[1], 10);
+  const looksCorrect = score >= 7;
+
+  // Extract issues if mentioned
+  const issues: string[] = [];
+  const issuesMatch = text.match(/issues?[:\s]*([^\n]+)/i);
+  if (issuesMatch && issuesMatch[1].trim() !== 'none' && issuesMatch[1].trim() !== '[]') {
+    issues.push(issuesMatch[1].trim());
+  }
+
+  // Extract suggestions if mentioned
+  const suggestions: string[] = [];
+  const suggestionsMatch = text.match(/suggestions?[:\s]*([^\n]+)/i);
+  if (suggestionsMatch && suggestionsMatch[1].trim() !== 'none' && suggestionsMatch[1].trim() !== '[]') {
+    suggestions.push(suggestionsMatch[1].trim());
+  }
+
+  return { score, issues, suggestions, looksCorrect };
+}
+
+/**
+ * Generates build123d code using the AI agent with visual feedback loop
+ * 
+ * @param prompt - User's description of the 3D model to create
+ * @param referenceUrl - Optional URL to a reference image
+ * @returns GenerateResult with code, validation status, and iteration metadata
+ */
 export async function generateWithAgent(prompt: string, referenceUrl?: string): Promise<GenerateResult> {
   console.log(`[Agent] Starting generation for prompt: ${prompt.slice(0, 100)}...`);
   if (referenceUrl) console.log(`[Agent] Reference URL: ${referenceUrl}`);
+  
+  // Create iteration tracker for this generation
+  const tracker = new IterationTracker();
   
   // Pre-fetch relevant context
   console.log('[Agent] Pre-fetching relevant documentation...');
@@ -58,26 +131,50 @@ export async function generateWithAgent(prompt: string, referenceUrl?: string): 
     }
     
     const code = extractCode(text);
-    const hasError = text.toLowerCase().includes('validation failed') || 
-                     text.toLowerCase().includes('could not fix');
+    const validationResult = extractValidationResult(text);
+    const visualResult = extractVisualResult(text);
     
-    console.log(`[Agent] Generation complete. Validated: ${!hasError}, Code length: ${code.length}`);
+    // Record the final attempt
+    tracker.recordAttempt({
+      code,
+      validationResult,
+      visualResult
+    });
+    
+    const state = tracker.getState();
+    const bestAttempt = tracker.getBestAttempt();
+    
+    console.log(`[Agent] Generation complete. Validated: ${validationResult.success}, Visual score: ${visualResult?.score ?? 'N/A'}`);
+    
+    // Determine final code - use best attempt if available, otherwise last attempt
+    const finalCode = bestAttempt?.code ?? code;
+    const finalValidated = bestAttempt?.validationResult.success ?? validationResult.success;
+    const finalScore = bestAttempt?.visualResult?.score ?? visualResult?.score;
+    const finalImages = bestAttempt?.visualResult?.images ?? visualResult?.images;
     
     return {
-      code,
-      validated: !hasError,
-      error: hasError ? 'Code validation failed after max attempts' : undefined
+      code: finalCode,
+      validated: finalValidated,
+      error: finalValidated ? undefined : 'Code validation failed after max attempts',
+      visualScore: finalScore,
+      totalIterations: state.attempts.length,
+      stopReason: state.stopReason,
+      iterationHistory: state.attempts,
+      finalImages
     };
   } catch (err) {
     console.error('[Agent] Error during generation:', err);
-    throw err;
+    
+    // Return error result with iteration history
+    const state = tracker.getState();
+    
+    return {
+      code: '',
+      validated: false,
+      error: err instanceof Error ? err.message : 'Unknown error during generation',
+      totalIterations: state.attempts.length,
+      stopReason: 'validation_failed' as StopReason,
+      iterationHistory: state.attempts
+    };
   }
-}
-
-function extractCode(content: string): string {
-  const codeBlockMatch = content.match(/```python\n([\s\S]*?)```/);
-  if (codeBlockMatch) {
-    return codeBlockMatch[1].trim();
-  }
-  return content.trim();
 }
