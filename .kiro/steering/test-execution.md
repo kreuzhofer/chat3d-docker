@@ -8,13 +8,13 @@ inclusion: always
 
 **1. Run tests → log file (ALWAYS):**
 ```bash
-npm test -- --runInBand > /tmp/test-output.log 2>&1
+npm test -- --runInBand > /tmp/chat3d-test-output.log 2>&1
 ```
 
 **2. Analyze log:**
 ```bash
-grep "FAIL" /tmp/test-output.log
-grep "●" /tmp/test-output.log | head -30
+grep "FAIL" /tmp/chat3d-test-output.log
+grep "●" /tmp/chat3d-test-output.log | head -30
 ```
 
 **3. Fix & verify individual files:**
