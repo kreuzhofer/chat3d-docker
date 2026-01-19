@@ -9,13 +9,29 @@ export interface RenderResult {
   message: string;
 }
 
-export async function renderCode(code: string, filename: string = 'output.stl'): Promise<RenderResult> {
+function wrapCodeWithTemplate(code: string, filename: string): string {
+  const baseFilename = filename.replace(/\.[^/.]+$/, '');
+  return `from build123d import *
+
+${code}
+
+export_step(root_part, "${baseFilename}.step")
+exporter = Mesher()
+exporter.add_shape(root_part)
+exporter.write("${baseFilename}.3mf")
+exporter.write("${baseFilename}.stl")
+`;
+}
+
+export async function renderCode(code: string, filename: string = 'output'): Promise<RenderResult> {
+  const wrappedCode = wrapCodeWithTemplate(code, filename);
+
   const response = await fetch(`${BUILD123D_URL}/render/`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({ code, filename })
+    body: JSON.stringify({ code: wrappedCode, filename })
   });
 
   const result = await response.json() as RenderResult;

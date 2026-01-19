@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { api } from '../api/client'
-import type { Parameter } from '../api/types'
+import type { Parameter, RenderFile } from '../api/types'
 import ModelViewer from '../components/ModelViewer'
 import ParameterPanel from '../components/ParameterPanel'
 import CodePanel from '../components/CodePanel'
@@ -14,6 +14,7 @@ export default function StudioPage() {
   const [code, setCode] = useState('')
   const [parameters, setParameters] = useState<Parameter[]>([])
   const [modelData, setModelData] = useState<string | null>(null)
+  const [renderFiles, setRenderFiles] = useState<RenderFile[]>([])
   const [loading, setLoading] = useState(false)
   const [rendering, setRendering] = useState(false)
   const [error, setError] = useState('')
@@ -59,7 +60,9 @@ export default function StudioPage() {
     try {
       const response = await api.render(codeToRender)
       if (response.success && response.files.length > 0) {
-        setModelData(response.files[0].content)
+        setRenderFiles(response.files)
+        const stlFile = response.files.find(f => f.filename.endsWith('.stl'))
+        setModelData(stlFile?.content || response.files[0].content)
       } else {
         setError(response.message || 'Render failed')
       }
@@ -88,11 +91,8 @@ export default function StudioPage() {
     await renderModel(updatedCode)
   }
 
-  const handleExport = (format: string) => {
-    if (!modelData) return
-
-    // Decode base64 and create download
-    const binary = atob(modelData)
+  const handleExport = (file: RenderFile) => {
+    const binary = atob(file.content)
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i)
@@ -102,7 +102,7 @@ export default function StudioPage() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `model.${format}`
+    a.download = file.filename
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -227,14 +227,20 @@ export default function StudioPage() {
         )}
 
         {/* Export buttons */}
-        {modelData && (
-          <div className="bg-white rounded-lg shadow p-4 flex space-x-4">
-            <button
-              onClick={() => handleExport('stl')}
-              className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700"
-            >
-              Export STL
-            </button>
+        {renderFiles.length > 0 && (
+          <div className="bg-white rounded-lg shadow p-4">
+            <h3 className="text-sm font-medium text-gray-700 mb-3">Download Files</h3>
+            <div className="flex space-x-4">
+              {renderFiles.map((file) => (
+                <button
+                  key={file.filename}
+                  onClick={() => handleExport(file)}
+                  className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700"
+                >
+                  {file.filename}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </main>
