@@ -11,9 +11,8 @@ export interface RenderResult {
 
 function wrapCodeWithTemplate(code: string, filename: string): string {
   const baseFilename = filename.replace(/\.[^/.]+$/, '');
-  return `from build123d import *
-
-${code}
+  // Note: build123d imports are injected by the Python service
+  return `${code}
 
 export_step(root_part, "${baseFilename}.step")
 exporter = Mesher()

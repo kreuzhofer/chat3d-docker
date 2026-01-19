@@ -20,6 +20,7 @@ router.post('/', async (req: Request, res: Response) => {
     const result = await renderCode(code, filename);
 
     if (!result.success) {
+      console.error('Render failed:', result.message);
       return res.status(400).json({
         message: result.message,
         success: false

@@ -34,10 +34,14 @@ export default function ModelViewer({ modelData, loading }: ModelViewerProps) {
     camera.position.set(100, 100, 100)
     cameraRef.current = camera
 
-    // Setup renderer
+    // Setup renderer with shadows
     const renderer = new THREE.WebGLRenderer({ antialias: true })
     renderer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight)
     renderer.setPixelRatio(window.devicePixelRatio)
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.2
     containerRef.current.appendChild(renderer.domElement)
     rendererRef.current = renderer
 
@@ -47,17 +51,30 @@ export default function ModelViewer({ modelData, loading }: ModelViewerProps) {
     controls.dampingFactor = 0.05
     controlsRef.current = controls
 
-    // Add lights
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6)
+    // Add lights - lower ambient for more contrast
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.3)
     scene.add(ambientLight)
 
-    const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8)
-    directionalLight.position.set(100, 100, 100)
-    scene.add(directionalLight)
+    // Key light (main)
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.0)
+    keyLight.position.set(100, 150, 100)
+    keyLight.castShadow = true
+    scene.add(keyLight)
 
-    const directionalLight2 = new THREE.DirectionalLight(0xffffff, 0.4)
-    directionalLight2.position.set(-100, -100, -100)
-    scene.add(directionalLight2)
+    // Fill light (softer, opposite side)
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.4)
+    fillLight.position.set(-100, 50, -50)
+    scene.add(fillLight)
+
+    // Rim light (back lighting for edge definition)
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.6)
+    rimLight.position.set(0, 50, -150)
+    scene.add(rimLight)
+
+    // Top light (illuminates inside of hollow objects)
+    const topLight = new THREE.DirectionalLight(0xffffff, 0.5)
+    topLight.position.set(0, 200, 0)
+    scene.add(topLight)
 
     // Add grid helper
     const gridHelper = new THREE.GridHelper(200, 20)
@@ -118,13 +135,16 @@ export default function ModelViewer({ modelData, loading }: ModelViewerProps) {
       const loader = new STLLoader()
       const geometry = loader.parse(arrayBuffer)
 
-      // Create mesh with nice material
+      // Create mesh with material that shows depth well
       const material = new THREE.MeshStandardMaterial({
         color: 0x2196f3,
-        metalness: 0.3,
-        roughness: 0.7
+        metalness: 0.1,
+        roughness: 0.6,
+        side: THREE.DoubleSide
       })
       const mesh = new THREE.Mesh(geometry, material)
+      mesh.castShadow = true
+      mesh.receiveShadow = true
 
       // Center the model
       geometry.computeBoundingBox()
