@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>STL Renderer</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      overflow: hidden;
+    }
+    #canvas-container {
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
+  <!-- Import maps for ES modules -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  
+  <script type="module">
+    import * as THREE from 'three';
+    import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+    // Global variables to be set by Puppeteer before calling renderImage()
+    // window.stlData - base64 encoded STL data
+    // window.renderOptions - { width: number, height: number, angle: 'front' | 'top' | 'isometric' }
+
+    /**
+     * Main render function exposed to Puppeteer
+     * @returns {string} base64 PNG data URL
+     */
+    window.renderImage = function() {
+      return new Promise((resolve, reject) => {
+        try {
+          const stlData = window.stlData;
+          const options = window.renderOptions || { width: 512, height: 512, angle: 'front' };
+          
+          if (!stlData) {
+            reject(new Error('No STL data provided'));
+            return;
+          }
+
+          // Setup scene with same background as ModelViewer
+          const scene = new THREE.Scene();
+          scene.background = new THREE.Color(0xf0f0f0);
+
+          // Setup camera
+          const camera = new THREE.PerspectiveCamera(75, options.width / options.height, 0.1, 10000);
+
+          // Setup renderer with same settings as ModelViewer
+          const renderer = new THREE.WebGLRenderer({ 
+            antialias: true,
+            preserveDrawingBuffer: true // Required for screenshot capture
+          });
+          renderer.setSize(options.width, options.height);
+          renderer.setPixelRatio(1); // Use 1 for consistent output size
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.2;
+          
+          document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+          // Add lights - matching ModelViewer exactly
+          // Ambient light - lower for more contrast
+          const ambientLight = new THREE.AmbientLight(0xffffff, 0.3);
+          scene.add(ambientLight);
+
+          // Key light (main)
+          const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
+          keyLight.position.set(100, 150, 100);
+          keyLight.castShadow = true;
+          scene.add(keyLight);
+
+          // Fill light (softer, opposite side)
+          const fillLight = new THREE.DirectionalLight(0xffffff, 0.4);
+          fillLight.position.set(-100, 50, -50);
+          scene.add(fillLight);
+
+          // Rim light (back lighting for edge definition)
+          const rimLight = new THREE.DirectionalLight(0xffffff, 0.6);
+          rimLight.position.set(0, 50, -150);
+          scene.add(rimLight);
+
+          // Top light (illuminates inside of hollow objects)
+          const topLight = new THREE.DirectionalLight(0xffffff, 0.5);
+          topLight.position.set(0, 200, 0);
+          scene.add(topLight);
+
+          // Decode base64 STL data
+          const binary = atob(stlData);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          const arrayBuffer = bytes.buffer;
+
+          // Load STL geometry
+          const loader = new STLLoader();
+          const geometry = loader.parse(arrayBuffer);
+
+          // Create mesh with same material as ModelViewer
+          const material = new THREE.MeshStandardMaterial({
+            color: 0x2196f3,
+            metalness: 0.1,
+            roughness: 0.6,
+            side: THREE.DoubleSide
+          });
+          const mesh = new THREE.Mesh(geometry, material);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+
+          // Center the model
+          geometry.computeBoundingBox();
+          const box = geometry.boundingBox;
+          const center = new THREE.Vector3();
+          box.getCenter(center);
+          mesh.position.sub(center);
+          
+          // Position model so it sits on the "ground" (y=0)
+          const modelHeight = box.max.y - box.min.y;
+          mesh.position.y += modelHeight / 2;
+
+          scene.add(mesh);
+
+          // Calculate camera distance based on bounding box
+          const size = new THREE.Vector3();
+          box.getSize(size);
+          const maxDim = Math.max(size.x, size.y, size.z);
+          const distance = maxDim * 2.5; // Same multiplier as ModelViewer
+
+          // Position camera based on angle
+          const modelCenterY = modelHeight / 2;
+          const lookAtTarget = new THREE.Vector3(0, modelCenterY, 0);
+
+          switch (options.angle) {
+            case 'front':
+              // Camera at (0, 0, distance) looking at model center
+              camera.position.set(0, modelCenterY, distance);
+              break;
+            case 'top':
+              // Camera at (0, distance, 0) looking down at model center
+              camera.position.set(0, distance, 0.001); // Small z offset to avoid gimbal lock
+              break;
+            case 'isometric':
+              // Camera at (distance, distance, distance) looking at model center
+              camera.position.set(distance, distance, distance);
+              break;
+            default:
+              // Default to front view
+              camera.position.set(0, modelCenterY, distance);
+          }
+
+          camera.lookAt(lookAtTarget);
+          camera.updateProjectionMatrix();
+
+          // Render the scene
+          renderer.render(scene, camera);
+
+          // Capture screenshot as base64 PNG
+          const dataUrl = renderer.domElement.toDataURL('image/png');
+          
+          // Cleanup
+          geometry.dispose();
+          material.dispose();
+          renderer.dispose();
+
+          resolve(dataUrl);
+        } catch (error) {
+          reject(error);
+        }
+      });
+    };
+
+    // Signal that the page is ready
+    window.rendererReady = true;
+  </script>
+</body>
+</html>
