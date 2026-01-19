@@ -8,6 +8,7 @@ import glob
 from fastapi import FastAPI, HTTPException, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from build123d import *
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -18,6 +19,13 @@ app = FastAPI()
 class RenderRequest(BaseModel):
     code: str
     filename: str = "output.step"
+
+class ValidateRequest(BaseModel):
+    code: str
+
+class ValidateResponse(BaseModel):
+    success: bool
+    error: str = ""
 
 class FileData(BaseModel):
     filename: str
@@ -35,6 +43,22 @@ def read_root():
 @app.get("/items/{item_id}")
 def read_item(item_id: int, q: Union[str, None] = None):
     return {"item_id": item_id, "q": q}
+
+@app.post("/validate")
+def validate_code(request: ValidateRequest):
+    """Execute code to check for errors, no mesh/file output."""
+    try:
+        # Create execution context with build123d imports
+        exec_globals = {"__builtins__": __builtins__}
+        exec_globals.update({name: getattr(__import__('build123d', fromlist=[name]), name) 
+                           for name in dir(__import__('build123d')) if not name.startswith('_')})
+        
+        exec(request.code, exec_globals)
+        return ValidateResponse(success=True)
+    except Exception as e:
+        error_msg = f"{type(e).__name__}: {str(e)}"
+        logger.info(f"Validation failed: {error_msg}")
+        return ValidateResponse(success=False, error=error_msg)
 
 @app.get("/render/")
 def render():

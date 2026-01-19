@@ -7,6 +7,7 @@ import authRoutes from './routes/auth';
 import adminRoutes from './routes/admin';
 import generateRoutes from './routes/generate';
 import renderRoutes from './routes/render';
+import examplesRoutes from './routes/examples';
 import { seedInitialAdmin } from './services/seed';
 
 const app = express();
@@ -25,6 +26,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/generate', generateRoutes);
 app.use('/api/render', renderRoutes);
+app.use('/api/examples', examplesRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/auth';
-import { generateModelCode, refineModelCode } from '../services/llm';
+import { generateWithAgent } from '../agent';
+import { refineModelCode } from '../services/llm';
 import { parseParameters } from '../utils/parameters';
 
 const router = Router();
@@ -9,7 +10,8 @@ const router = Router();
 router.use(authenticate);
 
 const generateSchema = z.object({
-  prompt: z.string().min(1).max(2000)
+  prompt: z.string().min(1).max(2000),
+  referenceUrl: z.string().url().optional()
 });
 
 const refineSchema = z.object({
@@ -20,15 +22,23 @@ const refineSchema = z.object({
 // POST /api/generate - Generate new model from prompt
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const { prompt } = generateSchema.parse(req.body);
+    const { prompt, referenceUrl } = generateSchema.parse(req.body);
 
-    const code = await generateModelCode(prompt);
-    const parameters = parseParameters(code);
+    const result = await generateWithAgent(prompt, referenceUrl);
+    const parameters = parseParameters(result.code);
 
-    res.json({ code, parameters });
+    if (!result.validated) {
+      return res.status(422).json({ 
+        message: result.error || 'Code validation failed',
+        code: result.code,
+        parameters 
+      });
+    }
+
+    res.json({ code: result.code, parameters });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ message: 'Invalid input', errors: error.errors });
+      return res.status(400).json({ message: 'Invalid input', errors: error.issues });
     }
     console.error('Generate error:', error);
     res.status(500).json({ message: 'Failed to generate model' });
@@ -46,7 +56,7 @@ router.post('/refine', async (req: Request, res: Response) => {
     res.json({ code: newCode, parameters });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ message: 'Invalid input', errors: error.errors });
+      return res.status(400).json({ message: 'Invalid input', errors: error.issues });
     }
     console.error('Refine error:', error);
     res.status(500).json({ message: 'Failed to refine model' });

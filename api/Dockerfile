@@ -5,7 +5,7 @@ RUN apk add --no-cache openssl
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci
+RUN npm ci --legacy-peer-deps
 
 COPY prisma ./prisma
 RUN npm run prisma:generate
@@ -16,4 +16,4 @@ RUN npm run build
 
 EXPOSE 3001
 
-CMD ["sh", "-c", "npm run prisma:deploy && npm start"]
+CMD ["sh", "-c", "npm run prisma:deploy && npx tsx src/index.ts"]

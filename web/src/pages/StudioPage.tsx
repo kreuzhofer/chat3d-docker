@@ -10,8 +10,10 @@ import CodePanel from '../components/CodePanel'
 export default function StudioPage() {
   const { user, logout } = useAuth()
   const [prompt, setPrompt] = useState('')
+  const [referenceUrl, setReferenceUrl] = useState('')
   const [refinePrompt, setRefinePrompt] = useState('')
   const [code, setCode] = useState('')
+  const [currentModelId, setCurrentModelId] = useState<string | null>(null)
   const [parameters, setParameters] = useState<Parameter[]>([])
   const [modelData, setModelData] = useState<string | null>(null)
   const [renderFiles, setRenderFiles] = useState<RenderFile[]>([])
@@ -19,6 +21,9 @@ export default function StudioPage() {
   const [rendering, setRendering] = useState(false)
   const [error, setError] = useState('')
   const [showCode, setShowCode] = useState(false)
+  const [showApproveDialog, setShowApproveDialog] = useState(false)
+  const [approveDescription, setApproveDescription] = useState('')
+  const [approveTags, setApproveTags] = useState('')
 
   const handleGenerate = async () => {
     if (!prompt.trim()) return
@@ -26,9 +31,10 @@ export default function StudioPage() {
     setError('')
 
     try {
-      const response = await api.generate(prompt)
+      const response = await api.generate(prompt, referenceUrl || undefined)
       setCode(response.code)
       setParameters(response.parameters)
+      setCurrentModelId(null) // Will be set when saved
       await renderModel(response.code)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Generation failed')
@@ -74,21 +80,32 @@ export default function StudioPage() {
   }
 
   const handleParameterChange = async (name: string, value: number) => {
-    // Update the parameter in the list
     const updatedParams = parameters.map(p =>
       p.name === name ? { ...p, value } : p
     )
     setParameters(updatedParams)
 
-    // Update the code with new parameter value
     const updatedCode = code.replace(
       new RegExp(`(${name}\\s*=\\s*)[\\d.]+`),
       `$1${value}`
     )
     setCode(updatedCode)
-
-    // Re-render with updated code
     await renderModel(updatedCode)
+  }
+
+  const handleApproveExample = async () => {
+    if (!currentModelId || !approveDescription.trim()) return
+    
+    try {
+      const tags = approveTags.split(',').map(t => t.trim()).filter(Boolean)
+      await api.approveExample(currentModelId, approveDescription, tags)
+      setShowApproveDialog(false)
+      setApproveDescription('')
+      setApproveTags('')
+      alert('Example approved successfully!')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to approve example')
+    }
   }
 
   const handleExport = (file: RenderFile) => {
@@ -137,22 +154,31 @@ export default function StudioPage() {
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 py-6">
         {/* Prompt input */}
         <div className="bg-white rounded-lg shadow p-4 mb-6">
-          <div className="flex space-x-4">
+          <div className="flex flex-col space-y-3">
+            <div className="flex space-x-4">
+              <input
+                type="text"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="Describe what you want to create..."
+                className="flex-1 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                onKeyDown={(e) => e.key === 'Enter' && handleGenerate()}
+              />
+              <button
+                onClick={handleGenerate}
+                disabled={loading || !prompt.trim()}
+                className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+              >
+                {loading ? 'Generating...' : 'Generate'}
+              </button>
+            </div>
             <input
               type="text"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Describe what you want to create..."
-              className="flex-1 px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              onKeyDown={(e) => e.key === 'Enter' && handleGenerate()}
+              value={referenceUrl}
+              onChange={(e) => setReferenceUrl(e.target.value)}
+              placeholder="Reference URL (optional) - provide a link for design inspiration"
+              className="px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
             />
-            <button
-              onClick={handleGenerate}
-              disabled={loading || !prompt.trim()}
-              className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
-            >
-              {loading ? 'Generating...' : 'Generate'}
-            </button>
           </div>
         </div>
 
@@ -208,12 +234,22 @@ export default function StudioPage() {
                   </div>
                 </div>
 
-                <button
-                  onClick={() => setShowCode(!showCode)}
-                  className="mt-4 text-sm text-blue-600 hover:text-blue-800"
-                >
-                  {showCode ? 'Hide Code' : 'Show Code'}
-                </button>
+                <div className="mt-4 flex space-x-2">
+                  <button
+                    onClick={() => setShowCode(!showCode)}
+                    className="text-sm text-blue-600 hover:text-blue-800"
+                  >
+                    {showCode ? 'Hide Code' : 'Show Code'}
+                  </button>
+                  {currentModelId && (
+                    <button
+                      onClick={() => setShowApproveDialog(true)}
+                      className="text-sm text-green-600 hover:text-green-800"
+                    >
+                      Mark as Good Example
+                    </button>
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -240,6 +276,59 @@ export default function StudioPage() {
                   {file.filename}
                 </button>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Approve Example Dialog */}
+        {showApproveDialog && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-lg p-6 w-full max-w-md">
+              <h3 className="text-lg font-semibold mb-4">Mark as Good Example</h3>
+              <p className="text-sm text-gray-600 mb-4">
+                This will make your model available as a reference for future generations.
+              </p>
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Description
+                  </label>
+                  <textarea
+                    value={approveDescription}
+                    onChange={(e) => setApproveDescription(e.target.value)}
+                    placeholder="Describe what this model is..."
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    rows={3}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Tags (comma-separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={approveTags}
+                    onChange={(e) => setApproveTags(e.target.value)}
+                    placeholder="box, rounded, simple"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+              <div className="mt-6 flex justify-end space-x-3">
+                <button
+                  onClick={() => setShowApproveDialog(false)}
+                  className="px-4 py-2 text-gray-600 hover:text-gray-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleApproveExample}
+                  disabled={!approveDescription.trim()}
+                  className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50"
+                >
+                  Approve
+                </button>
+              </div>
             </div>
           </div>
         )}

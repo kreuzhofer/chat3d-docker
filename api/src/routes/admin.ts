@@ -72,7 +72,7 @@ router.post('/users', async (req: Request, res: Response) => {
     res.status(201).json(user);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ message: 'Invalid input', errors: error.errors });
+      return res.status(400).json({ message: 'Invalid input', errors: error.issues });
     }
     console.error('Create user error:', error);
     res.status(500).json({ message: 'Internal server error' });
@@ -118,7 +118,7 @@ router.put('/users/:id', async (req: Request<{ id: string }>, res: Response) => 
     res.json(user);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ message: 'Invalid input', errors: error.errors });
+      return res.status(400).json({ message: 'Invalid input', errors: error.issues });
     }
     console.error('Update user error:', error);
     res.status(500).json({ message: 'Internal server error' });

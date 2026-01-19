@@ -72,10 +72,10 @@ class ApiClient {
   }
 
   // Generate
-  async generate(prompt: string): Promise<GenerateResponse> {
+  async generate(prompt: string, referenceUrl?: string): Promise<GenerateResponse> {
     return this.request<GenerateResponse>('/api/generate', {
       method: 'POST',
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({ prompt, referenceUrl }),
     })
   }
 
@@ -91,6 +91,14 @@ class ApiClient {
     return this.request<RenderResponse>('/api/render', {
       method: 'POST',
       body: JSON.stringify({ code, filename }),
+    })
+  }
+
+  // Examples
+  async approveExample(modelId: string, description: string, tags: string[]): Promise<{ success: boolean }> {
+    return this.request<{ success: boolean }>('/api/examples/approve', {
+      method: 'POST',
+      body: JSON.stringify({ modelId, description, tags }),
     })
   }
 

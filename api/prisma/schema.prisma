@@ -1,10 +1,12 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
 }
 
 enum Role {
@@ -13,23 +15,50 @@ enum Role {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  email        String   @unique
-  passwordHash String
-  role         Role     @default(USER)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  models       Model[]
+  id               String            @id @default(uuid())
+  email            String            @unique
+  passwordHash     String
+  role             Role              @default(USER)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  models           Model[]
+  approvedExamples ApprovedExample[]
 }
 
 model Model {
-  id         String   @id @default(uuid())
-  name       String?
-  prompt     String
-  code       String
-  parameters Json?
-  userId     String
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id              String            @id @default(uuid())
+  name            String?
+  prompt          String
+  code            String
+  parameters      Json?
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  approvedExample ApprovedExample?
+}
+
+model DocChunk {
+  id        Int                          @id @default(autoincrement())
+  content   String
+  source    String
+  embedding Unsupported("vector(1536)")?
+  createdAt DateTime                     @default(now())
+
+  @@index([embedding])
+}
+
+model ApprovedExample {
+  id            Int                          @id @default(autoincrement())
+  contributedBy String
+  contributor   User                         @relation(fields: [contributedBy], references: [id])
+  modelId       String                       @unique
+  model         Model                        @relation(fields: [modelId], references: [id])
+  description   String
+  code          String
+  tags          String[]
+  embedding     Unsupported("vector(1536)")?
+  createdAt     DateTime                     @default(now())
+
+  @@index([embedding])
 }

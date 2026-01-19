@@ -1,8 +1,6 @@
-version: '3.8'
-
 services:
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: ${DB_USER:-chat3d}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
@@ -47,6 +45,10 @@ services:
       BUILD123D_URL: http://build123d:80
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-admin@localhost}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-changeme}
+      SCRAPERAPI_KEY: ${SCRAPERAPI_KEY}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      AGENT_MODEL: ${AGENT_MODEL:-gpt-4o}
+      MAX_VALIDATION_ATTEMPTS: ${MAX_VALIDATION_ATTEMPTS:-3}
       NODE_ENV: production
     depends_on:
       postgres:
