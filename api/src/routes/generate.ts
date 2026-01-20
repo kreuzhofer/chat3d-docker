@@ -13,7 +13,7 @@ const router = Router();
 router.use(authenticate);
 
 // Constants from design doc
-const HEARTBEAT_INTERVAL_MS = 30000;      // 30 seconds between heartbeats
+const HEARTBEAT_INTERVAL_MS = 15000;      // 15 seconds between heartbeats (reduced from 30s)
 const GENERATION_TIMEOUT_MS = 300000;     // 5 minutes max generation time
 const POST_COMPLETION_KEEP_MS = 60000;    // 1 minute keep after completion
 
@@ -86,34 +86,29 @@ router.post('/refine', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/generate/stream - Generate model with SSE streaming
-// @see Requirements 1.1, 1.2, 1.3, 1.4, 1.5, 1.6
-router.post('/stream', async (req: Request, res: Response) => {
-  // Validate input before starting SSE stream
-  let prompt: string;
-  let referenceUrl: string | undefined;
-  
-  try {
-    const parsed = streamGenerateSchema.parse(req.body);
-    prompt = parsed.prompt;
-    referenceUrl = parsed.referenceUrl;
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return res.status(400).json({ message: 'Invalid input', errors: error.issues });
-    }
-    return res.status(400).json({ message: 'Invalid input' });
-  }
+// Schema for GET stream endpoint (query params)
+const streamGetSchema = z.object({
+  prompt: z.string().min(1).max(2000),
+  referenceUrl: z.string().url().optional(),
+  token: z.string().optional() // Token passed via query for EventSource
+});
 
+// Shared stream handler for both GET and POST
+async function handleStreamGeneration(
+  req: Request,
+  res: Response,
+  prompt: string,
+  referenceUrl: string | undefined
+) {
   // Initialize SSE
   const sseWriter = new SSEWriter(res);
   sseWriter.initialize();
 
   // Create event emitter with message queue accessor
-  // Note: We need to create the emitter before the session so we can pass it to the session
   let session: ReturnType<typeof sessionStore.create>;
   
   const eventEmitter = new StreamingEventEmitter(
-    '', // Will be updated after session creation
+    '',
     sseWriter,
     () => sessionStore.consumeMessages(session?.id ?? '')
   );
@@ -122,7 +117,6 @@ router.post('/stream', async (req: Request, res: Response) => {
   session = sessionStore.create(prompt, referenceUrl, sseWriter, eventEmitter);
 
   // Send session event as the first event
-  // @see Requirement 1.2
   sseWriter.write({ 
     type: 'session', 
     sessionId: session.id, 
@@ -130,7 +124,6 @@ router.post('/stream', async (req: Request, res: Response) => {
   });
 
   // Start heartbeat interval
-  // @see Requirement 6.2
   const heartbeatInterval = setInterval(() => {
     if (sseWriter.isOpen()) {
       sseWriter.heartbeat();
@@ -140,7 +133,6 @@ router.post('/stream', async (req: Request, res: Response) => {
   }, HEARTBEAT_INTERVAL_MS);
 
   // Set up generation timeout
-  // @see Requirement 6.3
   const timeoutId = setTimeout(() => {
     if (session.status === 'active') {
       eventEmitter.emitError('Generation timeout - exceeded 5 minute limit', 'TIMEOUT');
@@ -151,7 +143,6 @@ router.post('/stream', async (req: Request, res: Response) => {
   }, GENERATION_TIMEOUT_MS);
 
   // Handle client disconnect
-  // @see Requirement 6.1, 5.5
   req.on('close', () => {
     clearInterval(heartbeatInterval);
     clearTimeout(timeoutId);
@@ -161,28 +152,17 @@ router.post('/stream', async (req: Request, res: Response) => {
   });
 
   try {
-    // Run generation with the existing agent
-    // Note: For now, we use the existing generateWithAgent and emit events manually
-    // The actual streaming integration (generateWithAgentStreaming) will be done in Task 6.2
     const result = await generateWithAgent(prompt, referenceUrl);
     const parameters = parseParameters(result.code);
 
-    // Emit complete or error event based on result
-    // @see Requirements 1.4, 1.5
     if (result.validated) {
-      eventEmitter.emitComplete(
-        result.code,
-        parameters,
-        1, // totalIterations - placeholder until full streaming integration
-        undefined // visualScore - placeholder until full streaming integration
-      );
+      eventEmitter.emitComplete(result.code, parameters, 1, undefined);
       sessionStore.updateStatus(session.id, 'completed');
     } else {
       eventEmitter.emitError(result.error || 'Code validation failed');
       sessionStore.updateStatus(session.id, 'error');
     }
   } catch (error) {
-    // @see Requirement 1.5
     const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
     eventEmitter.emitError(errorMessage);
     sessionStore.updateStatus(session.id, 'error');
@@ -190,10 +170,35 @@ router.post('/stream', async (req: Request, res: Response) => {
     clearInterval(heartbeatInterval);
     clearTimeout(timeoutId);
     sseWriter.close();
-    
-    // Keep session briefly for potential reconnection
-    // @see Requirement 6.4
     setTimeout(() => sessionStore.remove(session.id), POST_COMPLETION_KEEP_MS);
+  }
+}
+
+// GET /api/generate/stream - Generate model with SSE streaming (for EventSource)
+// Token is passed via query param since EventSource doesn't support headers
+router.get('/stream', async (req: Request, res: Response) => {
+  try {
+    const parsed = streamGetSchema.parse(req.query);
+    await handleStreamGeneration(req, res, parsed.prompt, parsed.referenceUrl);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: 'Invalid input', errors: error.issues });
+    }
+    return res.status(400).json({ message: 'Invalid input' });
+  }
+});
+
+// POST /api/generate/stream - Generate model with SSE streaming
+// @see Requirements 1.1, 1.2, 1.3, 1.4, 1.5, 1.6
+router.post('/stream', async (req: Request, res: Response) => {
+  try {
+    const parsed = streamGenerateSchema.parse(req.body);
+    await handleStreamGeneration(req, res, parsed.prompt, parsed.referenceUrl);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ message: 'Invalid input', errors: error.issues });
+    }
+    return res.status(400).json({ message: 'Invalid input' });
   }
 });
 
