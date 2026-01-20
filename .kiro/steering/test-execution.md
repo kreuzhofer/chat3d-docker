@@ -36,7 +36,9 @@ npm test -- path/to/test.ts --runInBand
 
 - ✅ Always `--runInBand` (prevents DB conflicts)
 - ✅ Logs in `/tmp/` only
+- ✅ For Vitest, always use `--run` flag to run once and exit (not watch mode)
 - ❌ Jest has no `--run` flag (Vitest only)
+- ❌ Never run tests in watch mode (blocks execution)
 - ❌ Never `deleteMany({})` without `where` clause
 
 ## Test Cleanup
