@@ -70,14 +70,39 @@ export default function StudioPage() {
     }
   }, [messages, sessionId])
 
-  // Update code when generation completes
+  // Track the last rendered code to avoid duplicate renders
+  const [lastRenderedCode, setLastRenderedCode] = useState<string | null>(null)
+
+  // Update code and trigger render for both intermediate iterations and final completion
   useEffect(() => {
-    // Find the latest complete message to get the final code
+    if (messages.length === 0) return
+
+    // First check for complete message (highest priority)
     const completeMessage = [...messages].reverse().find(m => m.type === 'agent-complete')
     if (completeMessage && completeMessage.type === 'agent-complete') {
-      setCode(completeMessage.code)
+      const newCode = completeMessage.code
+      if (newCode && newCode !== lastRenderedCode) {
+        setCode(newCode)
+        setLastRenderedCode(newCode)
+        renderModel(newCode)
+      }
+      return
     }
-  }, [messages])
+
+    // If no complete message, check for the latest successful iteration
+    const successfulIteration = [...messages].reverse().find(
+      m => m.type === 'agent-iteration' && m.validation.success && m.code
+    )
+    if (successfulIteration && successfulIteration.type === 'agent-iteration') {
+      const newCode = successfulIteration.code
+      if (newCode && newCode !== lastRenderedCode) {
+        setCode(newCode)
+        setLastRenderedCode(newCode)
+        // Render intermediate results to show progress
+        renderModel(newCode)
+      }
+    }
+  }, [messages, lastRenderedCode])
 
   // Handle starting a new generation
   const handleStartGeneration = useCallback((prompt: string, referenceUrl?: string) => {
@@ -100,6 +125,7 @@ export default function StudioPage() {
     setRenderFiles([])
     setError('')
     setCurrentModelId(null)
+    setLastRenderedCode(null)
   }, [clearMessages])
 
   // Render model from code

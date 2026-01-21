@@ -8,8 +8,13 @@
  * @see Requirements 3.1, 3.2, 4.4
  */
 
-import { Agent } from '@strands-agents/sdk';
+import { Agent, type ContentBlockData } from '@strands-agents/sdk';
 import { StreamingEventEmitter } from '../streaming/eventEmitter';
+
+/**
+ * Type for agent invocation arguments - matches InvokeArgs from SDK
+ */
+export type AgentInvokeArgs = string | ContentBlockData[];
 
 /**
  * Configuration for the streaming wrapper
@@ -65,15 +70,16 @@ export function createStreamingAgentInvoker(
   agent: Agent,
   emitter: StreamingEventEmitter,
   config: StreamingWrapperConfig = {}
-): (message: string) => Promise<WrappedAgentResult> {
+): (message: AgentInvokeArgs) => Promise<WrappedAgentResult> {
   const mergedConfig = { ...DEFAULT_CONFIG, ...config };
 
-  return async (message: string): Promise<WrappedAgentResult> => {
+  return async (message: AgentInvokeArgs): Promise<WrappedAgentResult> => {
     let toolCallCount = 0;
     let messagesInjected = 0;
 
     // Check for pending user messages before starting
-    if (mergedConfig.checkPendingMessages) {
+    // Note: Message injection only works with string messages
+    if (mergedConfig.checkPendingMessages && typeof message === 'string') {
       const pendingMessages = emitter.getPendingMessages();
       if (pendingMessages.length > 0) {
         messagesInjected = pendingMessages.length;

@@ -235,8 +235,7 @@ export function useGenerationStream(
       // Clean up any existing connection
       cleanupEventSource();
 
-      // Reset state
-      setMessages([]);
+      // Reset error and status but preserve messages for conversation continuity
       setSessionId(null);
       setError(null);
       setStatus('connecting');
@@ -246,9 +245,12 @@ export function useGenerationStream(
       lastPromptRef.current = prompt;
       lastReferenceUrlRef.current = referenceUrl;
 
-      // Add user message to chat
+      // Add user message to chat (Requirement 3.3 - include imageUrl if provided)
       const userMessage = createUserMessage(prompt);
       userMessage.status = 'sent'; // Mark as sent immediately
+      if (referenceUrl) {
+        userMessage.imageUrl = referenceUrl;
+      }
       addMessage(userMessage);
 
       // Create EventSource connection

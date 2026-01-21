@@ -9,6 +9,7 @@ import generateRoutes from './routes/generate';
 import renderRoutes from './routes/render';
 import renderImageRoutes from './routes/renderImage';
 import examplesRoutes from './routes/examples';
+import uploadRoutes from './routes/upload';
 import { seedInitialAdmin } from './services/seed';
 
 const app = express();
@@ -29,6 +30,7 @@ app.use('/api/generate', generateRoutes);
 app.use('/api/render', renderRoutes);
 app.use('/api/render/image', renderImageRoutes);
 app.use('/api/examples', examplesRoutes);
+app.use('/api/upload', uploadRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

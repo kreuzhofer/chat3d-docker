@@ -20,9 +20,25 @@ const POST_COMPLETION_KEEP_MS = 60000;    // 1 minute keep after completion
 // Singleton session store for managing active generation sessions
 export const sessionStore = new SessionStore();
 
+// Custom validator for referenceUrl - accepts either full URL or relative path starting with /api/
+const referenceUrlSchema = z.string().refine(
+  (val) => {
+    // Accept relative paths starting with /api/
+    if (val.startsWith('/api/')) return true;
+    // Accept full URLs
+    try {
+      new URL(val);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  { message: 'Must be a valid URL or a relative path starting with /api/' }
+).optional();
+
 const generateSchema = z.object({
   prompt: z.string().min(1).max(2000),
-  referenceUrl: z.string().url().optional()
+  referenceUrl: referenceUrlSchema
 });
 
 const refineSchema = z.object({
@@ -32,7 +48,7 @@ const refineSchema = z.object({
 
 const streamGenerateSchema = z.object({
   prompt: z.string().min(1).max(2000),
-  referenceUrl: z.string().url().optional()
+  referenceUrl: referenceUrlSchema
 });
 
 // Schema for message injection endpoint
@@ -89,7 +105,7 @@ router.post('/refine', async (req: Request, res: Response) => {
 // Schema for GET stream endpoint (query params)
 const streamGetSchema = z.object({
   prompt: z.string().min(1).max(2000),
-  referenceUrl: z.string().url().optional(),
+  referenceUrl: referenceUrlSchema,
   token: z.string().optional() // Token passed via query for EventSource
 });
 

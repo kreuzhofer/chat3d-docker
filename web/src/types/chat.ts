@@ -22,6 +22,7 @@ interface BaseMessage {
 export interface UserMessage extends BaseMessage {
   type: 'user';
   content: string;
+  imageUrl?: string;  // Reference image URL
   status?: 'sending' | 'sent' | 'error';
 }
 
@@ -138,6 +139,7 @@ export interface SerializedUserMessage {
   type: 'user';
   timestamp: string; // ISO date string
   content: string;
+  imageUrl?: string;  // Reference image URL
   status?: 'sending' | 'sent' | 'error';
 }
 

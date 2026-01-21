@@ -11,6 +11,12 @@ import type {
 } from '../types/chat';
 
 // =============================================================================
+// Constants
+// =============================================================================
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+
+// =============================================================================
 // Props Interface
 // =============================================================================
 
@@ -42,6 +48,18 @@ function formatToolInput(input: Record<string, unknown>): string {
   }
 }
 
+/**
+ * Resolve image URL - prepends API_URL for relative paths
+ */
+function resolveImageUrl(url: string): string {
+  // If it's a relative path starting with /api/, prepend the API URL
+  if (url.startsWith('/api/')) {
+    return `${API_URL}${url}`;
+  }
+  // Otherwise return as-is (full URL or blob URL)
+  return url;
+}
+
 // =============================================================================
 // Sub-Components for Each Message Type
 // =============================================================================
@@ -53,6 +71,17 @@ function UserMessageBubble({ message }: { message: UserMessage }) {
   return (
     <div className="flex justify-end">
       <div className="max-w-[80%]">
+        {/* Reference image if present (Requirement 3.3) */}
+        {message.imageUrl && (
+          <div className="mb-2 flex justify-end">
+            <img
+              src={resolveImageUrl(message.imageUrl)}
+              alt="Reference image"
+              className="max-w-[200px] max-h-[200px] object-cover rounded-lg border border-blue-300"
+              data-testid="user-message-image"
+            />
+          </div>
+        )}
         <div className="bg-blue-600 text-white px-4 py-2 rounded-lg rounded-br-sm">
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
         </div>

@@ -1,4 +1,4 @@
-import { Agent } from '@strands-agents/sdk';
+import { Agent, ImageBlock, type ContentBlockData } from '@strands-agents/sdk';
 import { OpenAIModel } from '@strands-agents/sdk/openai';
 import { searchDocs, searchExamples, browseWeb, validateCode, evaluateVisual } from './tools';
 import { AGENT_SYSTEM_PROMPT, buildContextPrompt } from './prompts';
@@ -6,6 +6,7 @@ import { searchDocChunks, searchExamples as searchExamplesDb } from '../services
 import { IterationTracker, IterationAttempt, StopReason } from './iterationTracker';
 import { StreamingEventEmitter } from '../streaming/eventEmitter';
 import { createStreamingAgentInvoker, emitThinkingPhase } from './streamingWrapper';
+import { imageStorage } from '../services/imageStorage';
 
 const model = new OpenAIModel({ 
   modelId: process.env.AGENT_MODEL || 'gpt-4o'
@@ -16,6 +17,53 @@ export const codeGenAgent = new Agent({
   tools: [searchDocs, searchExamples, browseWeb, validateCode, evaluateVisual],
   systemPrompt: AGENT_SYSTEM_PROMPT
 });
+
+/**
+ * Extracts image ID from a reference URL path
+ * @param referenceUrl - URL like "/api/upload/image/{uuid}"
+ * @returns The UUID or null if not a valid image URL
+ */
+function extractImageId(referenceUrl: string): string | null {
+  const match = referenceUrl.match(/\/api\/upload\/image\/([a-f0-9-]+)$/i);
+  return match ? match[1] : null;
+}
+
+/**
+ * Fetches image data from storage and returns it as a data URL
+ * @param referenceUrl - URL like "/api/upload/image/{uuid}"
+ * @returns Data URL and format, or null if not found
+ */
+function fetchReferenceImage(referenceUrl: string): { dataUrl: string; format: 'png' | 'jpg' | 'jpeg' | 'webp' } | null {
+  const imageId = extractImageId(referenceUrl);
+  if (!imageId) {
+    console.log(`[Agent] Invalid reference URL format: ${referenceUrl}`);
+    return null;
+  }
+
+  const storedImage = imageStorage.get(imageId);
+  if (!storedImage) {
+    console.log(`[Agent] Reference image not found or expired: ${imageId}`);
+    return null;
+  }
+
+  // Convert buffer to base64
+  const base64 = storedImage.data.toString('base64');
+  
+  // Map MIME type to format
+  const formatMap: Record<string, 'png' | 'jpg' | 'jpeg' | 'webp'> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpeg',
+    'image/jpg': 'jpg',
+    'image/webp': 'webp'
+  };
+  const format = formatMap[storedImage.mimeType] || 'png';
+
+  console.log(`[Agent] Fetched reference image: ${imageId} (${format}, ${storedImage.size} bytes)`);
+  
+  // Return as data URL to avoid stack overflow with large byte arrays
+  const dataUrl = `data:${storedImage.mimeType};base64,${base64}`;
+  return { dataUrl, format };
+}
 
 /**
  * Result of code generation with iteration support
@@ -113,12 +161,39 @@ export async function generateWithAgent(prompt: string, referenceUrl?: string): 
   
   const contextPrompt = buildContextPrompt(docs, examples);
   
-  const userMessage = referenceUrl 
-    ? `${prompt}\n\nReference URL for inspiration: ${referenceUrl}${contextPrompt}`
-    : `${prompt}${contextPrompt}`;
+  // Build the message content - either text only or text + image
+  let messageInput: string | ContentBlockData[];
+  
+  if (referenceUrl) {
+    // Try to fetch the reference image from storage
+    const imageData = fetchReferenceImage(referenceUrl);
+    
+    if (imageData) {
+      // Create a multimodal message with text and image
+      const textContent = `${prompt}\n\nI've attached a reference image that shows what I want to create. Please analyze this image and generate build123d code that creates a similar 3D model.${contextPrompt}`;
+      
+      // Use URL source with data URL to avoid stack overflow with large byte arrays
+      messageInput = [
+        { text: textContent },
+        { 
+          image: {
+            format: imageData.format,
+            source: { url: imageData.dataUrl }
+          }
+        }
+      ];
+      console.log('[Agent] Sending multimodal message with reference image');
+    } else {
+      // Fallback to text-only if image couldn't be fetched
+      messageInput = `${prompt}\n\nNote: A reference image was provided but could not be loaded.${contextPrompt}`;
+      console.log('[Agent] Reference image not available, using text-only message');
+    }
+  } else {
+    messageInput = `${prompt}${contextPrompt}`;
+  }
   
   try {
-    const result = await codeGenAgent.invoke(userMessage);
+    const result = await codeGenAgent.invoke(messageInput);
     
     // Extract text from last message
     let text = '';
@@ -225,9 +300,36 @@ export async function generateWithAgentStreaming(
   
   const contextPrompt = buildContextPrompt(docs, examples);
   
-  const userMessage = referenceUrl 
-    ? `${prompt}\n\nReference URL for inspiration: ${referenceUrl}${contextPrompt}`
-    : `${prompt}${contextPrompt}`;
+  // Build the message content - either text only or text + image
+  let messageInput: string | ContentBlockData[];
+  
+  if (referenceUrl) {
+    // Try to fetch the reference image from storage
+    const imageData = fetchReferenceImage(referenceUrl);
+    
+    if (imageData) {
+      // Create a multimodal message with text and image
+      const textContent = `${prompt}\n\nI've attached a reference image that shows what I want to create. Please analyze this image and generate build123d code that creates a similar 3D model.${contextPrompt}`;
+      
+      // Use URL source with data URL to avoid stack overflow with large byte arrays
+      messageInput = [
+        { text: textContent },
+        { 
+          image: {
+            format: imageData.format,
+            source: { url: imageData.dataUrl }
+          }
+        }
+      ];
+      console.log('[Agent:Streaming] Sending multimodal message with reference image');
+    } else {
+      // Fallback to text-only if image couldn't be fetched
+      messageInput = `${prompt}\n\nNote: A reference image was provided but could not be loaded.${contextPrompt}`;
+      console.log('[Agent:Streaming] Reference image not available, using text-only message');
+    }
+  } else {
+    messageInput = `${prompt}${contextPrompt}`;
+  }
   
   // Create streaming agent invoker
   const invokeWithStreaming = createStreamingAgentInvoker(codeGenAgent, emitter);
@@ -237,7 +339,7 @@ export async function generateWithAgentStreaming(
     emitThinkingPhase(emitter, 'generating');
     
     // Invoke agent with streaming support
-    const result = await invokeWithStreaming(userMessage);
+    const result = await invokeWithStreaming(messageInput);
     
     const text = result.text;
     const code = extractCode(text);

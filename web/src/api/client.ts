@@ -1,4 +1,5 @@
 import type { LoginResponse, User, GenerateResponse, RenderResponse, UserWithModelCount, StreamEvent } from './types'
+import type { UploadResponse } from '../types/upload'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001'
 
@@ -140,6 +141,42 @@ class ApiClient {
     await this.request(`/api/admin/users/${id}`, {
       method: 'DELETE',
     })
+  }
+
+  // =============================================================================
+  // Image Upload API
+  // =============================================================================
+
+  /**
+   * Upload a reference image to the server.
+   * 
+   * @param file - The image file to upload
+   * @returns Upload response with image ID and URL
+   * @throws Error if upload fails
+   * 
+   * Requirements: 3.1
+   */
+  async uploadImage(file: File): Promise<UploadResponse> {
+    const formData = new FormData();
+    formData.append('image', file);
+
+    const headers: Record<string, string> = {};
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+
+    const response = await fetch(`${API_URL}/api/upload/image`, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ error: 'Upload failed' }));
+      throw new Error(error.error || 'Upload failed');
+    }
+
+    return response.json();
   }
 
   // =============================================================================
