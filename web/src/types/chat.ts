@@ -77,6 +77,16 @@ export interface CodeMessage extends BaseMessage {
 }
 
 /**
+ * Preview image message - agent-generated image shown in chat during generation
+ */
+export interface PreviewImageMessage extends BaseMessage {
+  type: 'agent-preview-image';
+  content: string;  // base64
+  context?: string;
+  iteration?: number;
+}
+
+/**
  * Generation complete message
  */
 export interface CompleteMessage extends BaseMessage {
@@ -110,6 +120,7 @@ export type ChatMessage =
   | IterationMessage
   | ImageMessage
   | CodeMessage
+  | PreviewImageMessage
   | CompleteMessage
   | ErrorMessage;
 
@@ -188,6 +199,15 @@ export interface SerializedCodeMessage {
   language: string;
 }
 
+export interface SerializedPreviewImageMessage {
+  id: string;
+  type: 'agent-preview-image';
+  timestamp: string;
+  content: string;  // base64
+  context?: string;
+  iteration?: number;
+}
+
 export interface SerializedCompleteMessage {
   id: string;
   type: 'agent-complete';
@@ -216,6 +236,7 @@ export type SerializedChatMessage =
   | SerializedIterationMessage
   | SerializedImageMessage
   | SerializedCodeMessage
+  | SerializedPreviewImageMessage
   | SerializedCompleteMessage
   | SerializedErrorMessage;
 

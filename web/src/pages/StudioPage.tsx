@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { api } from '../api/client'
 import type { Parameter, RenderFile } from '../api/types'
 import ModelViewer from '../components/ModelViewer'
+import PreviewPane from '../components/PreviewPane'
 import ParameterPanel from '../components/ParameterPanel'
 import CodePanel from '../components/CodePanel'
 import ChatPanel from '../components/ChatPanel'
@@ -44,6 +45,8 @@ export default function StudioPage() {
     status,
     sessionId,
     error: streamError,
+    intermediateModel,
+    progress,
     startGeneration,
     sendMessage,
     clearMessages,
@@ -248,7 +251,20 @@ export default function StudioPage() {
             {/* 3D Viewport */}
             <div className="bg-white rounded-lg shadow overflow-hidden flex-1">
               <div className="h-80 lg:h-[350px]">
-                <ModelViewer modelData={modelData} loading={rendering || status === 'streaming'} />
+                {status === 'streaming' || status === 'connecting' ? (
+                  // Use PreviewPane during generation to show intermediate models and progress
+                  <PreviewPane
+                    modelImages={intermediateModel?.images}
+                    isGenerating={status === 'streaming' || status === 'connecting'}
+                    currentIteration={progress?.currentIteration ?? intermediateModel?.iteration ?? 1}
+                    maxIterations={progress?.maxIterations ?? 10}
+                    phase={progress?.phase ?? 'validating'}
+                    visualScore={progress?.visualScore ?? intermediateModel?.visualScore}
+                  />
+                ) : (
+                  // Use ModelViewer when not generating
+                  <ModelViewer modelData={modelData} loading={rendering} />
+                )}
               </div>
             </div>
 

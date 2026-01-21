@@ -13,3 +13,5 @@ export * from './types';
 export { SSEWriter } from './sseWriter';
 export { SessionStore } from './sessionStore';
 export { StreamingEventEmitter } from './eventEmitter';
+export { EventFilter, defaultFilterConfig } from './eventFilter';
+export type { EventFilterConfig } from './eventFilter';

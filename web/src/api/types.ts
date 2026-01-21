@@ -157,6 +157,58 @@ export interface ErrorEvent extends BaseStreamEvent {
 }
 
 /**
+ * Intermediate model available for preview
+ */
+export interface IntermediateModelEvent extends BaseStreamEvent {
+  type: 'intermediate_model';
+  /** Iteration number (1-indexed) */
+  iteration: number;
+  /** Generated code for this iteration */
+  code: string;
+  /** Rendered images for different angles */
+  images: {
+    /** View angle identifier: 'front', 'side', 'top', 'iso' */
+    angle: string;
+    /** Base64-encoded PNG image content */
+    content: string;
+  }[];
+  /** Validation result (always success for intermediate models) */
+  validation: {
+    success: true;
+  };
+  /** Visual quality score (if visual evaluation was performed) */
+  visualScore?: number;
+}
+
+/**
+ * Preview image for chat display
+ */
+export interface PreviewImageEvent extends BaseStreamEvent {
+  type: 'preview_image';
+  /** Base64-encoded PNG image content */
+  content: string;
+  /** Optional description/context */
+  context?: string;
+  /** Associated iteration number if applicable */
+  iteration?: number;
+}
+
+/**
+ * Progress update event
+ */
+export interface ProgressEvent extends BaseStreamEvent {
+  type: 'progress';
+  /** Current iteration number (1-indexed) */
+  currentIteration: number;
+  /** Maximum number of iterations */
+  maxIterations: number;
+  /** Current phase of generation */
+  phase: 'validating' | 'rendering' | 'evaluating';
+  /** Visual quality score (if available) */
+  visualScore?: number;
+}
+
+/**
  * Union type for all stream events
  * Used for type-safe event handling on both server and client
  */
@@ -166,6 +218,9 @@ export type StreamEvent =
   | ToolCallEvent
   | IterationEvent
   | ImageEvent
+  | IntermediateModelEvent
+  | PreviewImageEvent
+  | ProgressEvent
   | CompleteEvent
   | ErrorEvent;
 

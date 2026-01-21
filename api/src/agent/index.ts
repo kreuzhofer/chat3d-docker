@@ -257,6 +257,12 @@ export async function generateWithAgent(prompt: string, referenceUrl?: string): 
 }
 
 /**
+ * Default max iterations for the iteration tracker
+ * Used for progress event emission
+ */
+const DEFAULT_MAX_ITERATIONS = 10;
+
+/**
  * Generates build123d code using the AI agent with streaming support
  * 
  * This function wraps the agent execution to emit real-time events via SSE,
@@ -268,6 +274,7 @@ export async function generateWithAgent(prompt: string, referenceUrl?: string): 
  * @returns GenerateResult with code, validation status, and iteration metadata
  * 
  * @see Requirements 3.3, 3.4
+ * @see Requirements 1.1, 1.6, 5.1 (spec 008 - intermediate progress display)
  */
 export async function generateWithAgentStreaming(
   prompt: string,
@@ -343,8 +350,29 @@ export async function generateWithAgentStreaming(
     
     const text = result.text;
     const code = extractCode(text);
+    
+    // Get current iteration number for progress events
+    const currentIteration = tracker.getAttemptCount() + 1;
+    
+    // Emit progress: validating phase
+    // @see Requirement 5.1 (spec 008 - progress indicator)
+    emitter.emitProgress(currentIteration, DEFAULT_MAX_ITERATIONS, 'validating');
+    
     const validationResult = extractValidationResult(text);
+    
+    // Emit progress: rendering phase (only if validation succeeded)
+    // @see Requirement 5.1 (spec 008 - progress indicator)
+    if (validationResult.success) {
+      emitter.emitProgress(currentIteration, DEFAULT_MAX_ITERATIONS, 'rendering');
+    }
+    
     const visualResult = extractVisualResult(text);
+    
+    // Emit progress: evaluating phase (only if we have visual results)
+    // @see Requirement 5.1 (spec 008 - progress indicator)
+    if (visualResult) {
+      emitter.emitProgress(currentIteration, DEFAULT_MAX_ITERATIONS, 'evaluating', visualResult.score);
+    }
     
     // Record the attempt
     tracker.recordAttempt({
@@ -366,6 +394,26 @@ export async function generateWithAgentStreaming(
         looksCorrect: visualResult.looksCorrect
       } : undefined
     });
+    
+    // Emit intermediate model event if validation passed AND images are available
+    // @see Requirement 1.1 (spec 008 - update preview pane with rendered model)
+    // @see Requirement 1.6 (spec 008 - only display models that render without errors)
+    if (validationResult.success && visualResult?.images && visualResult.images.length > 0) {
+      const intermediateImages = visualResult.images.map((imageContent, index) => {
+        const angles = ['front', 'side', 'top', 'iso'];
+        return {
+          angle: angles[index] || `view_${index}`,
+          content: imageContent
+        };
+      });
+      
+      emitter.emitIntermediateModel(
+        attemptNumber,
+        code,
+        intermediateImages,
+        visualResult.score
+      );
+    }
     
     // Emit image events if renders are available
     if (visualResult?.images && visualResult.images.length > 0) {

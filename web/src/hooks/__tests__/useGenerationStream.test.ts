@@ -31,6 +31,7 @@ class MockEventSource {
   onerror: (() => void) | null = null;
   onopen: (() => void) | null = null;
   readyState = 0;
+  private eventListeners: Map<string, ((event: MessageEvent) => void)[]> = new Map();
 
   constructor(url: string) {
     this.url = url;
@@ -43,9 +44,35 @@ class MockEventSource {
 
   close = vi.fn();
 
+  addEventListener(type: string, listener: (event: MessageEvent) => void) {
+    if (!this.eventListeners.has(type)) {
+      this.eventListeners.set(type, []);
+    }
+    this.eventListeners.get(type)!.push(listener);
+  }
+
+  removeEventListener(type: string, listener: (event: MessageEvent) => void) {
+    const listeners = this.eventListeners.get(type);
+    if (listeners) {
+      const index = listeners.indexOf(listener);
+      if (index > -1) {
+        listeners.splice(index, 1);
+      }
+    }
+  }
+
   // Helper to simulate receiving a message
   simulateMessage(data: unknown) {
-    this.onmessage?.({ data: JSON.stringify(data) } as MessageEvent);
+    const event = { data: JSON.stringify(data) } as MessageEvent;
+    // Call type-specific listeners (this is how the hook sets up listeners)
+    const eventType = (data as { type: string }).type;
+    const listeners = this.eventListeners.get(eventType);
+    if (listeners && listeners.length > 0) {
+      listeners.forEach(listener => listener(event));
+    } else {
+      // Fall back to generic onmessage only if no type-specific listeners
+      this.onmessage?.(event);
+    }
   }
 
   // Helper to simulate an error

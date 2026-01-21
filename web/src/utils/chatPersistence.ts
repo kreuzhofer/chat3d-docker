@@ -17,6 +17,7 @@ import type {
   IterationMessage,
   ImageMessage,
   CodeMessage,
+  PreviewImageMessage,
   CompleteMessage,
   ErrorMessage,
 } from '../types/chat';
@@ -94,6 +95,15 @@ function serializeMessage(message: ChatMessage): SerializedChatMessage {
         type: 'agent-code',
         code: message.code,
         language: message.language,
+      };
+
+    case 'agent-preview-image':
+      return {
+        ...base,
+        type: 'agent-preview-image',
+        content: message.content,
+        context: message.context,
+        iteration: message.iteration,
       };
 
     case 'agent-complete':
@@ -181,6 +191,15 @@ function deserializeMessage(serialized: SerializedChatMessage): ChatMessage {
         code: serialized.code,
         language: serialized.language,
       } as CodeMessage;
+
+    case 'agent-preview-image':
+      return {
+        ...base,
+        type: 'agent-preview-image',
+        content: serialized.content,
+        context: serialized.context,
+        iteration: serialized.iteration,
+      } as PreviewImageMessage;
 
     case 'agent-complete':
       return {

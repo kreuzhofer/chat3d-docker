@@ -6,6 +6,7 @@ import type {
   IterationMessage,
   ImageMessage,
   CodeMessage,
+  PreviewImageMessage,
   CompleteMessage,
   ErrorMessage,
 } from '../types/chat';
@@ -311,6 +312,89 @@ function ImageMessageCard({
 }
 
 /**
+ * Preview image message - agent-generated preview image shown during generation
+ */
+function PreviewImageMessageCard({
+  message,
+  onImageClick,
+}: {
+  message: PreviewImageMessage;
+  onImageClick?: (content: string) => void;
+}) {
+  const handleClick = () => {
+    if (onImageClick) {
+      onImageClick(message.content);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleClick();
+    }
+  };
+
+  return (
+    <div className="flex justify-start">
+      <div className="max-w-[85%]">
+        <div className="bg-white border border-purple-200 rounded-lg overflow-hidden shadow-sm">
+          <div className="px-3 py-2 bg-purple-50 border-b border-purple-200 flex items-center gap-2">
+            <svg
+              className="w-4 h-4 text-purple-500"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+              />
+            </svg>
+            <span className="text-xs font-medium text-purple-700">
+              Preview Image
+              {message.iteration !== undefined && (
+                <span className="ml-1 text-purple-500">
+                  (Iteration {message.iteration})
+                </span>
+              )}
+            </span>
+          </div>
+          <div
+            className={`p-2 ${onImageClick ? 'cursor-pointer hover:bg-gray-50' : ''}`}
+            onClick={onImageClick ? handleClick : undefined}
+            onKeyDown={onImageClick ? handleKeyDown : undefined}
+            role={onImageClick ? 'button' : undefined}
+            tabIndex={onImageClick ? 0 : undefined}
+            aria-label={onImageClick ? 'View preview image fullscreen' : undefined}
+          >
+            <img
+              src={`data:image/png;base64,${message.content}`}
+              alt={message.context || 'Preview image'}
+              className="max-w-full h-auto rounded max-h-64"
+              loading="lazy"
+              data-testid="preview-image"
+            />
+          </div>
+          {message.context && (
+            <div className="px-3 py-2 bg-gray-50 border-t border-gray-100">
+              <p className="text-xs text-gray-600">{message.context}</p>
+            </div>
+          )}
+        </div>
+        <div className="flex justify-start mt-1">
+          <span className="text-xs text-gray-400" data-testid="preview-image-timestamp">
+            {formatTimestamp(message.timestamp)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Code message - syntax-highlighted code block with copy button
  */
 function CodeMessageCard({
@@ -510,6 +594,9 @@ export default function ChatMessage({
 
     case 'agent-code':
       return <CodeMessageCard message={message} onCodeCopy={onCodeCopy} />;
+
+    case 'agent-preview-image':
+      return <PreviewImageMessageCard message={message} onImageClick={onImageClick} />;
 
     case 'agent-complete':
       return <CompleteMessageCard message={message} />;

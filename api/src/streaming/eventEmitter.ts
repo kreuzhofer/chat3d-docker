@@ -6,6 +6,7 @@
  * user messages for injection into the agent context.
  *
  * @see Requirements 3.1, 3.2, 3.3, 3.4, 3.6
+ * @see Requirements 1.1, 2.1, 3.5, 5.2 (spec 008 - intermediate progress)
  */
 
 import { EventEmitter } from 'events';
@@ -16,10 +17,14 @@ import {
   ToolCallEvent,
   IterationEvent,
   ImageEvent,
+  IntermediateModelEvent,
+  PreviewImageEvent,
+  ProgressEvent,
   CompleteEvent,
   ErrorEvent,
 } from './types';
 import { Parameter } from '../utils/parameters';
+import { EventFilter, defaultFilterConfig } from './eventFilter';
 
 /**
  * StreamingEventEmitter class that captures agent activity and emits
@@ -35,6 +40,7 @@ export class StreamingEventEmitter
   private sessionId: string;
   private sseWriter: SSEWriter;
   private messageQueue: () => string[];
+  private eventFilter: EventFilter;
 
   /**
    * Create a new StreamingEventEmitter
@@ -42,16 +48,19 @@ export class StreamingEventEmitter
    * @param sessionId - The session ID for this generation
    * @param sseWriter - The SSE writer to send events to
    * @param messageQueue - Function that returns pending user messages
+   * @param eventFilter - Optional EventFilter for filtering events before SSE (defaults to defaultFilterConfig)
    */
   constructor(
     sessionId: string,
     sseWriter: SSEWriter,
-    messageQueue: () => string[]
+    messageQueue: () => string[],
+    eventFilter?: EventFilter
   ) {
     super();
     this.sessionId = sessionId;
     this.sseWriter = sseWriter;
     this.messageQueue = messageQueue;
+    this.eventFilter = eventFilter ?? new EventFilter(defaultFilterConfig);
   }
 
   /**
@@ -74,9 +83,13 @@ export class StreamingEventEmitter
   /**
    * Emit a tool call event when the agent invokes a tool
    *
+   * Events are filtered through EventFilter before being written to SSE.
+   * Internal tools (like imageSearch) will be filtered out.
+   *
    * @param tool - Name of the tool being called
    * @param input - Input parameters passed to the tool
    * @see Requirement 3.2
+   * @see Requirements 4.5, 6.4, 6.5 (spec 008 - filter internal tools)
    */
   emitToolCall(tool: string, input: Record<string, unknown>): void {
     const event: ToolCallEvent = {
@@ -86,7 +99,13 @@ export class StreamingEventEmitter
       timestamp: Date.now(),
     };
 
-    this.sseWriter.write(event);
+    // Filter event before writing to SSE
+    const filteredEvent = this.eventFilter.filter(event);
+    if (filteredEvent) {
+      this.sseWriter.write(filteredEvent);
+    }
+    
+    // Always emit internal event for logging/debugging
     this.emit('tool_call', event);
   }
 
@@ -124,6 +143,98 @@ export class StreamingEventEmitter
 
     this.sseWriter.write(event);
     this.emit('image', event);
+  }
+
+  /**
+   * Emit an intermediate model event when an iteration produces renderable code
+   *
+   * Events are filtered through EventFilter before being written to SSE.
+   * Only models that pass validation and render successfully will be sent to the client.
+   *
+   * @param iteration - Iteration number (1-indexed)
+   * @param code - Generated code for this iteration
+   * @param images - Rendered images from multiple angles
+   * @param visualScore - Optional visual quality score (1-10)
+   * @see Requirement 1.1 (spec 008 - update preview pane with rendered model)
+   * @see Requirements 6.1, 6.2 (spec 008 - filter failed models)
+   */
+  emitIntermediateModel(
+    iteration: number,
+    code: string,
+    images: { angle: string; content: string }[],
+    visualScore?: number
+  ): void {
+    const event: IntermediateModelEvent = {
+      type: 'intermediate_model',
+      iteration,
+      code,
+      images,
+      validation: { success: true },
+      ...(visualScore !== undefined && { visualScore }),
+      timestamp: Date.now(),
+    };
+
+    // Filter event before writing to SSE
+    const filteredEvent = this.eventFilter.filter(event);
+    if (filteredEvent) {
+      this.sseWriter.write(filteredEvent);
+    }
+
+    // Always emit internal event for logging/debugging
+    this.emit('intermediate_model', event);
+  }
+
+  /**
+   * Emit a preview image event for display in the chat
+   *
+   * @param content - Base64-encoded PNG image content
+   * @param context - Optional description of the preview image
+   * @param iteration - Optional associated iteration number
+   * @see Requirement 2.1 (spec 008 - display preview images in chat)
+   */
+  emitPreviewImage(
+    content: string,
+    context?: string,
+    iteration?: number
+  ): void {
+    const event: PreviewImageEvent = {
+      type: 'preview_image',
+      content,
+      ...(context !== undefined && { context }),
+      ...(iteration !== undefined && { iteration }),
+      timestamp: Date.now(),
+    };
+
+    this.sseWriter.write(event);
+    this.emit('preview_image', event);
+  }
+
+  /**
+   * Emit a progress update event
+   *
+   * @param currentIteration - Current iteration number (1-indexed)
+   * @param maxIterations - Maximum number of iterations
+   * @param phase - Current phase of the iteration
+   * @param visualScore - Optional visual quality score (1-10)
+   * @see Requirement 5.2 (spec 008 - show iteration progress)
+   */
+  emitProgress(
+    currentIteration: number,
+    maxIterations: number,
+    phase: 'validating' | 'rendering' | 'evaluating',
+    visualScore?: number
+  ): void {
+    const event: ProgressEvent = {
+      type: 'progress',
+      currentIteration,
+      maxIterations,
+      phase,
+      ...(visualScore !== undefined && { visualScore }),
+      timestamp: Date.now(),
+    };
+
+    this.sseWriter.write(event);
+    this.emit('progress', event);
   }
 
   /**

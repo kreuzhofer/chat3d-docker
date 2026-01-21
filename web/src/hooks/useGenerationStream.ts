@@ -9,10 +9,17 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { api } from '../api/client';
-import type { StreamEvent } from '../api/types';
+import type { StreamEvent, IntermediateModelEvent, ProgressEvent as ProgressEventType } from '../api/types';
 import type { ChatMessage, StreamStatus, UserMessage } from '../types/chat';
 import type { Parameter } from '../api/types';
-import { parseStreamEvent, createUserMessage } from '../utils/eventParser';
+import { 
+  parseStreamEvent, 
+  createUserMessage, 
+  parseIntermediateModelEvent, 
+  parseProgressEvent,
+  IntermediateModelData,
+  ProgressData 
+} from '../utils/eventParser';
 
 // =============================================================================
 // Types
@@ -34,6 +41,10 @@ export interface UseGenerationStreamReturn {
   sessionId: string | null;
   /** Error message if status is 'error' */
   error: string | null;
+  /** Current intermediate model for preview pane (null if none) */
+  intermediateModel: IntermediateModelData | null;
+  /** Current progress state (null if not generating) */
+  progress: ProgressData | null;
   /** Start a new generation with the given prompt */
   startGeneration: (prompt: string, referenceUrl?: string) => void;
   /** Send a steering message during active generation */
@@ -66,6 +77,8 @@ export function useGenerationStream(
   const [status, setStatus] = useState<StreamStatus>('idle');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [intermediateModel, setIntermediateModel] = useState<IntermediateModelData | null>(null);
+  const [progress, setProgress] = useState<ProgressData | null>(null);
 
   // Refs for managing EventSource and reconnection
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -135,6 +148,7 @@ export function useGenerationStream(
         // Handle complete event - update status and call callback
         if (data.type === 'complete') {
           setStatus('complete');
+          setProgress(null); // Clear progress on completion
           if (onParametersUpdate && data.parameters) {
             onParametersUpdate(data.parameters);
           }
@@ -145,12 +159,29 @@ export function useGenerationStream(
         if (data.type === 'error') {
           setStatus('error');
           setError(data.message);
+          setProgress(null); // Clear progress on error
           cleanupEventSource();
         }
 
         // Handle image event - call model update callback
         if (data.type === 'image' && onModelUpdate) {
           onModelUpdate(data.content);
+        }
+
+        // Handle intermediate_model event - update preview pane state
+        if (data.type === 'intermediate_model') {
+          const modelData = parseIntermediateModelEvent(data as IntermediateModelEvent);
+          setIntermediateModel(modelData);
+          // Also call onModelUpdate with the first image if available
+          if (onModelUpdate && modelData.images.length > 0) {
+            onModelUpdate(modelData.images[0].content);
+          }
+        }
+
+        // Handle progress event - update progress state
+        if (data.type === 'progress') {
+          const progressData = parseProgressEvent(data as ProgressEventType);
+          setProgress(progressData);
         }
 
         // Parse event to chat message and add to messages
@@ -207,7 +238,18 @@ export function useGenerationStream(
       };
 
       // Listen for all named event types from the backend
-      const eventTypes = ['session', 'thinking', 'tool_call', 'iteration', 'image', 'complete', 'error'];
+      const eventTypes = [
+        'session', 
+        'thinking', 
+        'tool_call', 
+        'iteration', 
+        'image', 
+        'intermediate_model',
+        'preview_image',
+        'progress',
+        'complete', 
+        'error'
+      ];
       eventTypes.forEach(type => {
         eventSource.addEventListener(type, handleMessage);
       });
@@ -239,6 +281,8 @@ export function useGenerationStream(
       setSessionId(null);
       setError(null);
       setStatus('connecting');
+      setIntermediateModel(null);
+      setProgress(null);
       reconnectAttemptsRef.current = 0;
 
       // Store prompt for potential reconnection
@@ -298,6 +342,8 @@ export function useGenerationStream(
     setSessionId(null);
     setError(null);
     setStatus('idle');
+    setIntermediateModel(null);
+    setProgress(null);
     reconnectAttemptsRef.current = 0;
     lastPromptRef.current = '';
     lastReferenceUrlRef.current = undefined;
@@ -308,6 +354,8 @@ export function useGenerationStream(
     status,
     sessionId,
     error,
+    intermediateModel,
+    progress,
     startGeneration,
     sendMessage,
     clearMessages,

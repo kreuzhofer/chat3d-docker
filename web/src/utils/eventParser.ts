@@ -14,6 +14,9 @@ import {
   ToolCallEvent,
   IterationEvent,
   ImageEvent,
+  IntermediateModelEvent,
+  PreviewImageEvent,
+  ProgressEvent,
   CompleteEvent,
   ErrorEvent,
 } from '../api/types';
@@ -24,6 +27,7 @@ import {
   ToolCallMessage,
   IterationMessage,
   ImageMessage,
+  PreviewImageMessage,
   CompleteMessage,
   ErrorMessage,
 } from '../types/chat';
@@ -154,6 +158,64 @@ function parseErrorEvent(event: ErrorEvent): ErrorMessage {
 }
 
 /**
+ * Parses a PreviewImageEvent into a PreviewImageMessage
+ */
+function parsePreviewImageEvent(event: PreviewImageEvent): PreviewImageMessage {
+  return {
+    id: generateMessageId(),
+    type: 'agent-preview-image',
+    timestamp: new Date(event.timestamp),
+    content: event.content,
+    context: event.context,
+    iteration: event.iteration,
+  };
+}
+
+/**
+ * Intermediate model data for preview pane
+ */
+export interface IntermediateModelData {
+  images: { angle: string; content: string }[];
+  iteration: number;
+  visualScore?: number;
+}
+
+/**
+ * Progress state data
+ */
+export interface ProgressData {
+  currentIteration: number;
+  maxIterations: number;
+  phase: 'validating' | 'rendering' | 'evaluating';
+  visualScore?: number;
+}
+
+/**
+ * Parses an IntermediateModelEvent into IntermediateModelData
+ * Note: This doesn't create a chat message, but returns data for the preview pane
+ */
+export function parseIntermediateModelEvent(event: IntermediateModelEvent): IntermediateModelData {
+  return {
+    images: event.images,
+    iteration: event.iteration,
+    visualScore: event.visualScore,
+  };
+}
+
+/**
+ * Parses a ProgressEvent into ProgressData
+ * Note: This doesn't create a chat message, but returns data for the progress indicator
+ */
+export function parseProgressEvent(event: ProgressEvent): ProgressData {
+  return {
+    currentIteration: event.currentIteration,
+    maxIterations: event.maxIterations,
+    phase: event.phase,
+    visualScore: event.visualScore,
+  };
+}
+
+/**
  * Parses a StreamEvent into a ChatMessage.
  *
  * This function converts SSE events from the streaming API into ChatMessage
@@ -166,11 +228,14 @@ function parseErrorEvent(event: ErrorEvent): ErrorMessage {
  * - `tool_call` → ToolCallMessage
  * - `iteration` → IterationMessage
  * - `image` → ImageMessage
+ * - `preview_image` → PreviewImageMessage
+ * - `intermediate_model` → null (handled separately for preview pane)
+ * - `progress` → null (handled separately for progress indicator)
  * - `complete` → CompleteMessage
  * - `error` → ErrorMessage
  *
  * @param event - The StreamEvent to parse
- * @returns A ChatMessage object, or null for internal events (session)
+ * @returns A ChatMessage object, or null for internal events (session, intermediate_model, progress)
  */
 export function parseStreamEvent(event: StreamEvent): ChatMessage | null {
   switch (event.type) {
@@ -189,6 +254,17 @@ export function parseStreamEvent(event: StreamEvent): ChatMessage | null {
 
     case 'image':
       return parseImageEvent(event);
+
+    case 'preview_image':
+      return parsePreviewImageEvent(event);
+
+    case 'intermediate_model':
+      // Intermediate model events are handled separately for the preview pane
+      return null;
+
+    case 'progress':
+      // Progress events are handled separately for the progress indicator
+      return null;
 
     case 'complete':
       return parseCompleteEvent(event);

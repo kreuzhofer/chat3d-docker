@@ -137,6 +137,64 @@ export interface ErrorEvent extends BaseStreamEvent {
   code?: string;
 }
 
+/**
+ * Intermediate model available for preview
+ * Emitted when an iteration produces renderable code that passes validation
+ * @see Requirements 3.3, 3.4 (spec 008)
+ */
+export interface IntermediateModelEvent extends BaseStreamEvent {
+  type: 'intermediate_model';
+  /** Iteration number (1-indexed) */
+  iteration: number;
+  /** Generated code for this iteration */
+  code: string;
+  /** Rendered images from multiple angles */
+  images: {
+    /** View angle identifier: 'front', 'side', 'top', 'iso' */
+    angle: string;
+    /** Base64-encoded PNG image content */
+    content: string;
+  }[];
+  /** Validation result - only emitted for successful validation */
+  validation: {
+    success: true;
+  };
+  /** Visual quality score (1-10) if visual evaluation completed */
+  visualScore?: number;
+}
+
+/**
+ * Preview image for chat display
+ * Emitted when the agent generates a preview image during generation
+ * @see Requirements 3.3, 3.4 (spec 008)
+ */
+export interface PreviewImageEvent extends BaseStreamEvent {
+  type: 'preview_image';
+  /** Base64-encoded PNG image content */
+  content: string;
+  /** Optional description of the preview image */
+  context?: string;
+  /** Associated iteration number if applicable */
+  iteration?: number;
+}
+
+/**
+ * Progress update event
+ * Emitted to show generation progress in the UI
+ * @see Requirements 3.3, 3.4 (spec 008)
+ */
+export interface ProgressEvent extends BaseStreamEvent {
+  type: 'progress';
+  /** Current iteration number (1-indexed) */
+  currentIteration: number;
+  /** Maximum number of iterations */
+  maxIterations: number;
+  /** Current phase of the iteration */
+  phase: 'validating' | 'rendering' | 'evaluating';
+  /** Visual quality score (1-10) if available */
+  visualScore?: number;
+}
+
 // ============================================================================
 // Union Type
 // ============================================================================
@@ -151,6 +209,9 @@ export type StreamEvent =
   | ToolCallEvent
   | IterationEvent
   | ImageEvent
+  | IntermediateModelEvent
+  | PreviewImageEvent
+  | ProgressEvent
   | CompleteEvent
   | ErrorEvent;
 
@@ -190,6 +251,23 @@ export interface StreamingEventEmitter {
   emitToolCall(tool: string, input: Record<string, unknown>): void;
   emitIteration(data: Omit<IterationEvent, 'type' | 'timestamp'>): void;
   emitImage(angle: string, content: string): void;
+  emitIntermediateModel(
+    iteration: number,
+    code: string,
+    images: { angle: string; content: string }[],
+    visualScore?: number
+  ): void;
+  emitPreviewImage(
+    content: string,
+    context?: string,
+    iteration?: number
+  ): void;
+  emitProgress(
+    currentIteration: number,
+    maxIterations: number,
+    phase: 'validating' | 'rendering' | 'evaluating',
+    visualScore?: number
+  ): void;
   emitComplete(
     code: string,
     parameters: Parameter[],
