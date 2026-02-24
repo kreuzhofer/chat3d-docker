@@ -43,20 +43,20 @@ describe('Agent System Prompt', () => {
   });
 
   describe('workflow steps', () => {
-    it('includes step 7 for visual evaluation after validation', () => {
-      expect(AGENT_SYSTEM_PROMPT).toMatch(/7\.\s*AFTER validation succeeds.*evaluate_visual/);
+    it('includes step 8 for visual evaluation after validation', () => {
+      expect(AGENT_SYSTEM_PROMPT).toMatch(/8\.\s*AFTER validation succeeds.*evaluate_visual/);
     });
 
-    it('includes step 8 for analyzing feedback', () => {
-      expect(AGENT_SYSTEM_PROMPT).toMatch(/8\.\s*If visual score < 7/);
+    it('includes step 10 for analyzing feedback', () => {
+      expect(AGENT_SYSTEM_PROMPT).toMatch(/10\.\s*If visual score < 7/);
     });
 
-    it('includes step 9 for iteration loop', () => {
-      expect(AGENT_SYSTEM_PROMPT).toMatch(/9\.\s*Repeat until score >= 8/);
+    it('includes step 11 for iteration loop', () => {
+      expect(AGENT_SYSTEM_PROMPT).toMatch(/11\.\s*Repeat until score >= 8/);
     });
 
-    it('includes step 10 for returning result', () => {
-      expect(AGENT_SYSTEM_PROMPT).toMatch(/10\.\s*Return your best result/);
+    it('includes step 12 for returning result', () => {
+      expect(AGENT_SYSTEM_PROMPT).toMatch(/12\.\s*Return your best result/);
     });
   });
 

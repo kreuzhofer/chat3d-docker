@@ -51,6 +51,7 @@ function createMockEventEmitter(): StreamingEventEmitter {
     emitIntermediateModel: vi.fn(),
     emitPreviewImage: vi.fn(),
     emitProgress: vi.fn(),
+    emitAgentMessage: vi.fn(),
     emitComplete: vi.fn(),
     emitError: vi.fn(),
     getPendingMessages: vi.fn(() => []),

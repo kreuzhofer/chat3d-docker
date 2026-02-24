@@ -304,3 +304,173 @@ root_part = part.part
     });
   });
 });
+
+
+describe('contextual evaluation', () => {
+  const validCode = `
+with BuildPart() as part:
+    Box(50, 30, 20)
+root_part = part.part
+`;
+
+  const mockStlContent = 'base64stlcontent';
+  const mockImages = ['base64image1', 'base64image2', 'base64image3'];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    
+    // Setup default successful mocks
+    mockRenderCode.mockResolvedValue({
+      success: true,
+      files: [{ filename: 'evaluate.stl', content: mockStlContent }],
+      message: 'Success'
+    });
+    mockRenderStlToImages.mockResolvedValue([
+      { angle: 'front', content: mockImages[0] },
+      { angle: 'top', content: mockImages[1] },
+      { angle: 'isometric', content: mockImages[2] }
+    ]);
+    mockEvaluateModel.mockResolvedValue({
+      score: 8,
+      issues: [],
+      suggestions: [],
+      looksCorrect: true
+    });
+  });
+
+  describe('refinement context', () => {
+    it('includes intended changes in evaluation prompt when isRefinement=true', async () => {
+      await evaluateVisualCore({
+        code: validCode,
+        prompt: 'Make it bigger',
+        isRefinement: true,
+        intendedChanges: ['increase size', 'maintain proportions'],
+        preservedAspects: ['overall shape']
+      });
+
+      expect(mockEvaluateModel).toHaveBeenCalled();
+      const evaluationPrompt = mockEvaluateModel.mock.calls[0][0];
+      
+      expect(evaluationPrompt).toContain('INTENDED CHANGES');
+      expect(evaluationPrompt).toContain('increase size');
+      expect(evaluationPrompt).toContain('maintain proportions');
+    });
+
+    it('includes preserved aspects in evaluation prompt when isRefinement=true', async () => {
+      await evaluateVisualCore({
+        code: validCode,
+        prompt: 'Make it bigger',
+        isRefinement: true,
+        intendedChanges: ['increase size'],
+        preservedAspects: ['overall shape', 'material appearance']
+      });
+
+      expect(mockEvaluateModel).toHaveBeenCalled();
+      const evaluationPrompt = mockEvaluateModel.mock.calls[0][0];
+      
+      expect(evaluationPrompt).toContain('PRESERVED ASPECTS');
+      expect(evaluationPrompt).toContain('overall shape');
+      expect(evaluationPrompt).toContain('material appearance');
+    });
+
+    it('includes REFINEMENT keyword in evaluation prompt', async () => {
+      await evaluateVisualCore({
+        code: validCode,
+        prompt: 'Make it bigger',
+        isRefinement: true,
+        intendedChanges: ['increase size'],
+        preservedAspects: ['shape']
+      });
+
+      const evaluationPrompt = mockEvaluateModel.mock.calls[0][0];
+      expect(evaluationPrompt).toContain('REFINEMENT');
+    });
+
+    it('uses original prompt when isRefinement=false', async () => {
+      const originalPrompt = 'Create a simple box';
+      
+      await evaluateVisualCore({
+        code: validCode,
+        prompt: originalPrompt,
+        isRefinement: false
+      });
+
+      const evaluationPrompt = mockEvaluateModel.mock.calls[0][0];
+      expect(evaluationPrompt).toBe(originalPrompt);
+      expect(evaluationPrompt).not.toContain('INTENDED CHANGES');
+      expect(evaluationPrompt).not.toContain('PRESERVED ASPECTS');
+    });
+
+    it('uses original prompt when isRefinement is undefined', async () => {
+      const originalPrompt = 'Create a simple box';
+      
+      await evaluateVisualCore({
+        code: validCode,
+        prompt: originalPrompt
+      });
+
+      const evaluationPrompt = mockEvaluateModel.mock.calls[0][0];
+      expect(evaluationPrompt).toBe(originalPrompt);
+    });
+  });
+
+  describe('previous images handling', () => {
+    it('logs when previous images are provided', async () => {
+      const consoleSpy = vi.spyOn(console, 'log');
+      
+      await evaluateVisualCore({
+        code: validCode,
+        prompt: 'Make it bigger',
+        isRefinement: true,
+        intendedChanges: ['increase size'],
+        preservedAspects: ['shape'],
+        previousImages: ['prevImage1', 'prevImage2']
+      });
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Including 2 previous images')
+      );
+      
+      consoleSpy.mockRestore();
+    });
+
+    it('succeeds when previousImages is empty array', async () => {
+      const result = await evaluateVisualCore({
+        code: validCode,
+        prompt: 'Make it bigger',
+        isRefinement: true,
+        intendedChanges: ['increase size'],
+        preservedAspects: ['shape'],
+        previousImages: []
+      });
+
+      expect(result.success).toBe(true);
+    });
+
+    it('succeeds when previousImages is undefined', async () => {
+      const result = await evaluateVisualCore({
+        code: validCode,
+        prompt: 'Make it bigger',
+        isRefinement: true,
+        intendedChanges: ['increase size'],
+        preservedAspects: ['shape']
+      });
+
+      expect(result.success).toBe(true);
+    });
+  });
+
+  describe('tool schema', () => {
+    it('has isRefinement in description', () => {
+      expect(evaluateVisual.description).toContain('isRefinement');
+    });
+
+    it('has intendedChanges in description', () => {
+      expect(evaluateVisual.description).toContain('intendedChanges');
+    });
+
+    it('has preservedAspects in description', () => {
+      expect(evaluateVisual.description).toContain('preservedAspects');
+    });
+  });
+});

@@ -195,6 +195,21 @@ export interface ProgressEvent extends BaseStreamEvent {
   visualScore?: number;
 }
 
+/**
+ * Agent message event
+ * Emitted when the agent has a message for the user (e.g., clarifying questions)
+ * @see Requirements 2.1, 2.2 (spec 009 - clarifying questions)
+ */
+export interface AgentMessageEvent extends BaseStreamEvent {
+  type: 'agent_message';
+  /** The message content from the agent */
+  message: string;
+  /** Whether this message requires user response */
+  requiresResponse?: boolean;
+  /** Type of message for UI handling */
+  messageType?: 'clarifying_question' | 'info' | 'warning';
+}
+
 // ============================================================================
 // Union Type
 // ============================================================================
@@ -212,6 +227,7 @@ export type StreamEvent =
   | IntermediateModelEvent
   | PreviewImageEvent
   | ProgressEvent
+  | AgentMessageEvent
   | CompleteEvent
   | ErrorEvent;
 
@@ -267,6 +283,11 @@ export interface StreamingEventEmitter {
     maxIterations: number,
     phase: 'validating' | 'rendering' | 'evaluating',
     visualScore?: number
+  ): void;
+  emitAgentMessage(
+    message: string,
+    requiresResponse?: boolean,
+    messageType?: 'clarifying_question' | 'info' | 'warning'
   ): void;
   emitComplete(
     code: string,

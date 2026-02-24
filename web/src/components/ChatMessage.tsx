@@ -7,6 +7,7 @@ import type {
   ImageMessage,
   CodeMessage,
   PreviewImageMessage,
+  AgentQuestionMessage,
   CompleteMessage,
   ErrorMessage,
 } from '../types/chat';

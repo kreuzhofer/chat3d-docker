@@ -20,6 +20,7 @@ import {
   IntermediateModelEvent,
   PreviewImageEvent,
   ProgressEvent,
+  AgentMessageEvent,
   CompleteEvent,
   ErrorEvent,
 } from './types';
@@ -235,6 +236,31 @@ export class StreamingEventEmitter
 
     this.sseWriter.write(event);
     this.emit('progress', event);
+  }
+
+  /**
+   * Emit an agent message event (e.g., clarifying questions)
+   *
+   * @param message - The message content from the agent
+   * @param requiresResponse - Whether this message requires user response
+   * @param messageType - Type of message for UI handling
+   * @see Requirements 2.1, 2.2 (spec 009 - clarifying questions)
+   */
+  emitAgentMessage(
+    message: string,
+    requiresResponse?: boolean,
+    messageType?: 'clarifying_question' | 'info' | 'warning'
+  ): void {
+    const event: AgentMessageEvent = {
+      type: 'agent_message',
+      message,
+      ...(requiresResponse !== undefined && { requiresResponse }),
+      ...(messageType !== undefined && { messageType }),
+      timestamp: Date.now(),
+    };
+
+    this.sseWriter.write(event);
+    this.emit('agent_message', event);
   }
 
   /**

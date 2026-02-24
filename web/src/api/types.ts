@@ -209,6 +209,19 @@ export interface ProgressEvent extends BaseStreamEvent {
 }
 
 /**
+ * Agent message event (e.g., clarifying questions)
+ */
+export interface AgentMessageEvent extends BaseStreamEvent {
+  type: 'agent_message';
+  /** The message content from the agent */
+  message: string;
+  /** Whether this message requires user response */
+  requiresResponse?: boolean;
+  /** Type of message for UI handling */
+  messageType?: 'clarifying_question' | 'info' | 'warning';
+}
+
+/**
  * Union type for all stream events
  * Used for type-safe event handling on both server and client
  */
@@ -221,6 +234,7 @@ export type StreamEvent =
   | IntermediateModelEvent
   | PreviewImageEvent
   | ProgressEvent
+  | AgentMessageEvent
   | CompleteEvent
   | ErrorEvent;
 

@@ -17,6 +17,7 @@ import {
   IntermediateModelEvent,
   PreviewImageEvent,
   ProgressEvent,
+  AgentMessageEvent,
   CompleteEvent,
   ErrorEvent,
 } from '../api/types';
@@ -28,6 +29,7 @@ import {
   IterationMessage,
   ImageMessage,
   PreviewImageMessage,
+  AgentQuestionMessage,
   CompleteMessage,
   ErrorMessage,
 } from '../types/chat';
@@ -172,6 +174,20 @@ function parsePreviewImageEvent(event: PreviewImageEvent): PreviewImageMessage {
 }
 
 /**
+ * Parses an AgentMessageEvent into an AgentQuestionMessage
+ */
+function parseAgentMessageEvent(event: AgentMessageEvent): AgentQuestionMessage {
+  return {
+    id: generateMessageId(),
+    type: 'agent-question',
+    timestamp: new Date(event.timestamp),
+    content: event.message,
+    requiresResponse: event.requiresResponse,
+    messageType: event.messageType,
+  };
+}
+
+/**
  * Intermediate model data for preview pane
  */
 export interface IntermediateModelData {
@@ -229,6 +245,7 @@ export function parseProgressEvent(event: ProgressEvent): ProgressData {
  * - `iteration` → IterationMessage
  * - `image` → ImageMessage
  * - `preview_image` → PreviewImageMessage
+ * - `agent_message` → AgentQuestionMessage
  * - `intermediate_model` → null (handled separately for preview pane)
  * - `progress` → null (handled separately for progress indicator)
  * - `complete` → CompleteMessage
@@ -257,6 +274,9 @@ export function parseStreamEvent(event: StreamEvent): ChatMessage | null {
 
     case 'preview_image':
       return parsePreviewImageEvent(event);
+
+    case 'agent_message':
+      return parseAgentMessageEvent(event);
 
     case 'intermediate_model':
       // Intermediate model events are handled separately for the preview pane

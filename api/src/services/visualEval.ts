@@ -1,7 +1,7 @@
 /**
  * Visual Evaluation Service
  *
- * Uses GPT-4o vision to evaluate rendered 3D model images
+ * Uses vision-capable model to evaluate rendered 3D model images
  * against user prompts and optional reference images.
  */
 
@@ -9,6 +9,14 @@ import OpenAI from 'openai';
 import { buildEvaluationPrompt } from '../prompts/visualEval';
 
 const EVALUATION_TIMEOUT_MS = 60000; // 60 seconds max for vision API call
+
+/**
+ * Get the vision model to use for evaluation.
+ * Uses VISION_MODEL env var if set, otherwise falls back to AGENT_MODEL, then gpt-4o.
+ */
+function getVisionModel(): string {
+  return process.env.VISION_MODEL || process.env.AGENT_MODEL || 'gpt-4o';
+}
 
 /**
  * Lazily initialized OpenAI client to avoid errors during test imports
@@ -265,12 +273,12 @@ export async function evaluateModel(
 
     try {
       const response = await client.chat.completions.create({
-        model: 'gpt-4o',
+        model: getVisionModel(),
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content }
         ],
-        max_tokens: 1024,
+        max_completion_tokens: 1024,
         response_format: { type: 'json_object' }
       }, { signal: controller.signal });
 

@@ -12,6 +12,71 @@ import { Agent, type ContentBlockData } from '@strands-agents/sdk';
 import { StreamingEventEmitter } from '../streaming/eventEmitter';
 
 /**
+ * Patterns that indicate a clarifying question in the agent's response
+ */
+const CLARIFYING_QUESTION_PATTERNS = [
+  /do you (?:want|prefer|need|mean)/i,
+  /would you (?:like|prefer)/i,
+  /which (?:one|style|type|option)/i,
+  /what (?:kind|type|style|size|dimensions)/i,
+  /should (?:I|it|the)/i,
+  /\*\*[^*]+\*\*\s*or\s*\*\*[^*]+\*\*/i,  // **option1** or **option2**
+  /(?:classic|standard|simple)\s+(?:or|vs\.?)\s+(?:modern|complex|detailed)/i,
+];
+
+/**
+ * Detects if the agent's response contains a clarifying question
+ * 
+ * @param text - The agent's response text
+ * @returns true if a clarifying question is detected
+ */
+function detectClarifyingQuestion(text: string): boolean {
+  // Must contain a question mark
+  if (!text.includes('?')) {
+    return false;
+  }
+  
+  // Check for clarifying question patterns
+  return CLARIFYING_QUESTION_PATTERNS.some(pattern => pattern.test(text));
+}
+
+/**
+ * Extracts the question portion from the agent's response
+ * 
+ * @param text - The agent's response text
+ * @returns The extracted question text, or null if not found
+ */
+function extractQuestionFromText(text: string): string | null {
+  // Split by sentences and find the one(s) with question marks
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  const questionSentences = sentences.filter(s => s.includes('?'));
+  
+  if (questionSentences.length === 0) {
+    return null;
+  }
+  
+  // If there's context before the question, include it
+  // Look for patterns like "Meanwhile, one essential clarifying detail..."
+  const contextPatterns = [
+    /meanwhile[^.]*\./i,
+    /one (?:essential|important|quick) (?:clarifying|detail)[^.]*\./i,
+    /before I (?:proceed|continue)[^.]*\./i,
+  ];
+  
+  let contextSentence = '';
+  for (const pattern of contextPatterns) {
+    const match = text.match(pattern);
+    if (match) {
+      contextSentence = match[0] + ' ';
+      break;
+    }
+  }
+  
+  // Return the question(s) with optional context
+  return (contextSentence + questionSentences.join(' ')).trim();
+}
+
+/**
  * Type for agent invocation arguments - matches InvokeArgs from SDK
  */
 export type AgentInvokeArgs = string | ContentBlockData[];
@@ -120,6 +185,18 @@ export function createStreamingAgentInvoker(
           for (const block of lastMsg.content) {
             if (typeof block === 'object' && 'text' in block && typeof block.text === 'string') {
               text = block.text;
+              
+              // Check if the text contains a clarifying question
+              // Look for question marks and common question patterns
+              const hasClarifyingQuestion = detectClarifyingQuestion(text);
+              if (hasClarifyingQuestion && emitter.isClientConnected()) {
+                // Extract the question portion from the text
+                const questionText = extractQuestionFromText(text);
+                if (questionText) {
+                  emitter.emitAgentMessage(questionText, true, 'clarifying_question');
+                }
+              }
+              
               break;
             }
           }

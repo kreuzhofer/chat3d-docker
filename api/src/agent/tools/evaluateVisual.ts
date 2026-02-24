@@ -32,6 +32,11 @@ export interface EvaluateVisualInput {
   code: string;
   prompt: string;
   referenceUrl?: string;
+  // New fields for contextual evaluation (Requirements 4.1, 4.4)
+  isRefinement?: boolean;
+  intendedChanges?: string[];
+  preservedAspects?: string[];
+  previousImages?: string[];  // Images from previous iteration
 }
 
 /**
@@ -120,10 +125,45 @@ export async function renderCodeToImages(code: string): Promise<{ success: boole
 }
 
 /**
+ * Builds an enhanced prompt for refinement evaluations
+ * Includes context about intended changes and preserved aspects
+ *
+ * @see Requirements 4.1, 4.4
+ */
+function buildRefinementPrompt(input: EvaluateVisualInput): string {
+  if (!input.isRefinement) {
+    return input.prompt;
+  }
+
+  let enhancedPrompt = input.prompt;
+
+  if (input.intendedChanges && input.intendedChanges.length > 0) {
+    enhancedPrompt += `\n\nINTENDED CHANGES (verify these were made):\n`;
+    enhancedPrompt += input.intendedChanges.map(c => `- ${c}`).join('\n');
+  }
+
+  if (input.preservedAspects && input.preservedAspects.length > 0) {
+    enhancedPrompt += `\n\nPRESERVED ASPECTS (verify these remain unchanged):\n`;
+    enhancedPrompt += input.preservedAspects.map(a => `- ${a}`).join('\n');
+  }
+
+  enhancedPrompt += `\n\nThis is a REFINEMENT request. Evaluate:
+1. Were the intended changes successfully made?
+2. Were the preserved aspects maintained?
+3. Did the refinement break anything that was working before?`;
+
+  return enhancedPrompt;
+}
+
+/**
  * Core evaluation logic - exported for testing
  */
 export async function evaluateVisualCore(input: EvaluateVisualInput): Promise<EvaluateVisualResult> {
   console.log(`[Tool:evaluate_visual] Evaluating code (${input.code.length} chars) against prompt: ${input.prompt.slice(0, 50)}...`);
+  
+  if (input.isRefinement) {
+    console.log(`[Tool:evaluate_visual] Refinement evaluation with ${input.intendedChanges?.length || 0} intended changes`);
+  }
   
   // Step 1: Render code to images
   const renderResult = await renderCodeToImages(input.code);
@@ -145,12 +185,25 @@ export async function evaluateVisualCore(input: EvaluateVisualInput): Promise<Ev
     }
   }
   
-  // Step 3: Call visual evaluation service
+  // Step 3: Build enhanced prompt for refinement evaluations
+  const evaluationPrompt = buildRefinementPrompt(input);
+  
+  // Step 4: Collect all reference images (from URL and previous iterations)
+  const allReferenceImages: string[] = [];
+  if (referenceImage) {
+    allReferenceImages.push(referenceImage);
+  }
+  if (input.previousImages && input.previousImages.length > 0) {
+    console.log(`[Tool:evaluate_visual] Including ${input.previousImages.length} previous images for comparison`);
+    allReferenceImages.push(...input.previousImages);
+  }
+  
+  // Step 5: Call visual evaluation service
   try {
     const evalResult = await evaluateModel(
-      input.prompt,
+      evaluationPrompt,
       renderResult.images,
-      referenceImage
+      allReferenceImages.length > 0 ? allReferenceImages[0] : undefined
     );
     
     console.log(`[Tool:evaluate_visual] Evaluation complete: score=${evalResult.score}, looksCorrect=${evalResult.looksCorrect}`);
@@ -178,7 +231,15 @@ type JSONValue = string | number | boolean | null | JSONValue[] | { [key: string
 /**
  * Callback wrapper that returns JSON-compatible result
  */
-async function evaluateVisualCallback(input: { code: string; prompt: string; referenceUrl?: string }): Promise<JSONValue> {
+async function evaluateVisualCallback(input: {
+  code: string;
+  prompt: string;
+  referenceUrl?: string;
+  isRefinement?: boolean;
+  intendedChanges?: string[];
+  preservedAspects?: string[];
+  previousImages?: string[];
+}): Promise<JSONValue> {
   const result = await evaluateVisualCore(input);
   // Return as plain object for JSON serialization
   const jsonResult: { [key: string]: JSONValue } = {
@@ -204,17 +265,30 @@ async function evaluateVisualCallback(input: { code: string; prompt: string; ref
  * 
  * Renders build123d code to images and evaluates how well the model
  * matches the user's request using GPT-4o vision.
+ * 
+ * @see Requirements 4.1, 4.4 - Contextual evaluation for refinements
  */
 export const evaluateVisual = tool({
   name: 'evaluate_visual',
   description: `Render the code to images and evaluate visually how well it matches the user's request.
 Call this AFTER validate_code succeeds to see if the model looks correct.
-If score < 7 or issues are found, analyze the feedback and modify your code.
-Stop when score >= 8 and looksCorrect is true, or after 10 total iterations.`,
+
+CRITICAL ITERATION RULES:
+- If score < 7 OR looksCorrect is false: You MUST modify your code and try again. DO NOT stop.
+- Read the issues and suggestions carefully - they tell you exactly what to fix.
+- After modifying code, call validate_code, then call evaluate_visual again.
+- Only stop when: score >= 8 AND looksCorrect is true, OR you've reached 10 total iterations.
+- A score of 5-6 means significant improvements are needed - keep iterating!
+
+For refinement requests, include isRefinement=true with intendedChanges and preservedAspects.`,
   inputSchema: z.object({
     code: z.string().min(1).describe('The validated build123d code'),
     prompt: z.string().min(1).describe('The original user prompt'),
-    referenceUrl: z.string().optional().describe('Optional reference URL for comparison')
+    referenceUrl: z.string().optional().describe('Optional reference URL for comparison'),
+    isRefinement: z.boolean().optional().describe('Whether this is a refinement of a previous model'),
+    intendedChanges: z.array(z.string()).optional().describe('List of changes that should be made'),
+    preservedAspects: z.array(z.string()).optional().describe('List of aspects that should remain unchanged'),
+    previousImages: z.array(z.string()).optional().describe('Base64 images from previous iteration for comparison')
   }),
   callback: evaluateVisualCallback
 });

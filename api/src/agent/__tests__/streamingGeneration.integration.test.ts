@@ -21,6 +21,19 @@ const { mockStreamFn, mockSearchDocChunks, mockSearchExamples } = vi.hoisted(() 
   mockSearchExamples: vi.fn(),
 }));
 
+// Mock OpenAI before importing modules that use it
+vi.mock('openai', () => ({
+  default: vi.fn().mockImplementation(() => ({
+    chat: {
+      completions: {
+        create: vi.fn().mockResolvedValue({
+          choices: [{ message: { content: '{"requestType": "new"}' } }]
+        })
+      }
+    }
+  }))
+}));
+
 // Mock the OpenAI model before importing the agent module
 vi.mock('@strands-agents/sdk/openai', () => ({
   OpenAIModel: vi.fn().mockImplementation(() => ({

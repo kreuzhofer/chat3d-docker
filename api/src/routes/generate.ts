@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/auth';
-import { generateWithAgent } from '../agent';
+import { generateWithAgent, generateWithAgentStreaming } from '../agent';
 import { refineModelCode } from '../services/llm';
 import { parseParameters } from '../utils/parameters';
 import { SSEWriter } from '../streaming/sseWriter';
@@ -168,11 +168,12 @@ async function handleStreamGeneration(
   });
 
   try {
-    const result = await generateWithAgent(prompt, referenceUrl);
+    // Use the streaming version of generateWithAgent for real-time events
+    const result = await generateWithAgentStreaming(prompt, referenceUrl, eventEmitter);
     const parameters = parseParameters(result.code);
 
     if (result.validated) {
-      eventEmitter.emitComplete(result.code, parameters, 1, undefined);
+      eventEmitter.emitComplete(result.code, parameters, result.totalIterations, result.visualScore);
       sessionStore.updateStatus(session.id, 'completed');
     } else {
       eventEmitter.emitError(result.error || 'Code validation failed');

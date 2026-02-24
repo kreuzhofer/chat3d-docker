@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import { IterationTracker, AttemptInput, VisualResult } from '../iterationTracker';
+import { IterationTracker, AttemptInput, VisualResult, ModelIteration } from '../iterationTracker';
 
 /**
  * Property-based tests for IterationTracker
  * 
  * Feature: iterative-generation-loop
+ * Feature: intelligent-agent-refinement
  */
 
 // Arbitrary for visual results
@@ -185,6 +186,202 @@ describe('IterationTracker Property Tests', () => {
           expect(stopReason).toBe('in_progress');
         }
       }),
+      { numRuns: 5 }
+    );
+  });
+});
+
+
+/**
+ * Property-based tests for Model Evolution Tracking
+ * 
+ * **Feature: intelligent-agent-refinement, Property 3: Model Evolution Tracking**
+ */
+describe('IterationTracker Model Evolution Property Tests', () => {
+  // Arbitrary for model iteration inputs
+  const modelIterationInputArbitrary = fc.record({
+    code: fc.string({ minLength: 1, maxLength: 200 }),
+    prompt: fc.string({ minLength: 1, maxLength: 100 }),
+    changes: fc.option(fc.array(fc.string({ minLength: 1, maxLength: 50 }), { maxLength: 5 }), { nil: undefined }),
+    visualScore: fc.option(fc.integer({ min: 1, max: 10 }), { nil: undefined })
+  });
+
+  // Arbitrary for sequences of iterations
+  const iterationSequenceArbitrary = fc.array(modelIterationInputArbitrary, {
+    minLength: 1,
+    maxLength: 20
+  });
+
+  /**
+   * Property 3: Model Evolution Tracking
+   * 
+   * For any conversation with N iterations, the model evolution tracker SHALL contain
+   * exactly N entries, each with code, prompt, and timestamp.
+   * 
+   * **Validates: Requirements 1.5**
+   */
+  it('Property 3: Model Evolution Tracking - tracker contains exactly N entries for N iterations', () => {
+    fc.assert(
+      fc.property(iterationSequenceArbitrary, (iterations) => {
+        const tracker = new IterationTracker();
+
+        // Add all iterations
+        for (const iter of iterations) {
+          tracker.addIteration(iter.code, iter.prompt, iter.changes, iter.visualScore);
+        }
+
+        // Evolution count should equal number of iterations added
+        expect(tracker.getEvolutionCount()).toBe(iterations.length);
+
+        // Get the evolution history
+        const history = tracker.getEvolutionHistory();
+        expect(history.length).toBe(iterations.length);
+
+        // Each entry should have code, prompt, and timestamp
+        for (let i = 0; i < history.length; i++) {
+          const entry = history[i];
+          const input = iterations[i];
+
+          // Required fields must be present
+          expect(entry.code).toBe(input.code);
+          expect(entry.prompt).toBe(input.prompt);
+          expect(entry.timestamp).toBeInstanceOf(Date);
+
+          // Iteration number should be sequential
+          expect(entry.iterationNumber).toBe(i + 1);
+
+          // Optional fields should match if provided
+          if (input.changes !== undefined) {
+            expect(entry.changes).toEqual(input.changes);
+          }
+          if (input.visualScore !== undefined) {
+            expect(entry.visualScore).toBe(input.visualScore);
+          }
+        }
+      }),
+      { numRuns: 10 }
+    );
+  });
+
+  /**
+   * Additional property: Evolution history is immutable copy
+   * 
+   * getEvolutionHistory() should return a copy, not the internal array.
+   */
+  it('Evolution history returns immutable copy', () => {
+    fc.assert(
+      fc.property(iterationSequenceArbitrary, (iterations) => {
+        const tracker = new IterationTracker();
+
+        for (const iter of iterations) {
+          tracker.addIteration(iter.code, iter.prompt, iter.changes, iter.visualScore);
+        }
+
+        const history1 = tracker.getEvolutionHistory();
+        const history2 = tracker.getEvolutionHistory();
+
+        // Should be equal but not the same reference
+        expect(history1).toEqual(history2);
+        expect(history1).not.toBe(history2);
+
+        // Modifying returned array should not affect tracker
+        history1.push({
+          iterationNumber: 999,
+          code: 'modified',
+          prompt: 'modified',
+          timestamp: new Date()
+        });
+
+        expect(tracker.getEvolutionCount()).toBe(iterations.length);
+      }),
+      { numRuns: 10 }
+    );
+  });
+
+  /**
+   * Additional property: Latest iteration is always the most recent
+   */
+  it('Latest iteration is always the most recently added', () => {
+    fc.assert(
+      fc.property(iterationSequenceArbitrary, (iterations) => {
+        const tracker = new IterationTracker();
+
+        for (const iter of iterations) {
+          tracker.addIteration(iter.code, iter.prompt, iter.changes, iter.visualScore);
+        }
+
+        const latest = tracker.getLatestIteration();
+        const lastInput = iterations[iterations.length - 1];
+
+        expect(latest).toBeDefined();
+        expect(latest!.code).toBe(lastInput.code);
+        expect(latest!.prompt).toBe(lastInput.prompt);
+        expect(latest!.iterationNumber).toBe(iterations.length);
+      }),
+      { numRuns: 10 }
+    );
+  });
+
+  /**
+   * Additional property: Conversation context includes evolution
+   */
+  it('Conversation context includes complete evolution history', () => {
+    fc.assert(
+      fc.property(iterationSequenceArbitrary, (iterations) => {
+        const tracker = new IterationTracker();
+
+        for (const iter of iterations) {
+          tracker.addIteration(iter.code, iter.prompt, iter.changes, iter.visualScore);
+        }
+
+        const context = tracker.getConversationContext();
+
+        // Context should have conversation ID
+        expect(context.conversationId).toBeDefined();
+        expect(typeof context.conversationId).toBe('string');
+
+        // Context should include full evolution history
+        expect(context.modelEvolution.length).toBe(iterations.length);
+
+        // Current code should be from latest iteration
+        const lastInput = iterations[iterations.length - 1];
+        expect(context.currentCode).toBe(lastInput.code);
+      }),
+      { numRuns: 10 }
+    );
+  });
+
+  /**
+   * Additional property: Reset preserves evolution history
+   */
+  it('Reset for new cycle preserves evolution history', () => {
+    fc.assert(
+      fc.property(
+        iterationSequenceArbitrary,
+        attemptSequenceArbitrary,
+        (iterations, attempts) => {
+          const tracker = new IterationTracker();
+
+          // Add iterations
+          for (const iter of iterations) {
+            tracker.addIteration(iter.code, iter.prompt, iter.changes, iter.visualScore);
+          }
+
+          // Add some attempts
+          for (const attempt of attempts) {
+            tracker.recordAttempt(attempt);
+          }
+
+          // Reset for new cycle
+          tracker.resetForNewCycle();
+
+          // Attempts should be cleared
+          expect(tracker.getAttemptCount()).toBe(0);
+
+          // Evolution history should be preserved
+          expect(tracker.getEvolutionCount()).toBe(iterations.length);
+        }
+      ),
       { numRuns: 5 }
     );
   });

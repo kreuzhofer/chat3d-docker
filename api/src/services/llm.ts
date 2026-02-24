@@ -60,7 +60,7 @@ async function callLLM(systemPrompt: string, userMessage: string): Promise<strin
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userMessage }
     ],
-    max_tokens: 4096
+    max_completion_tokens: 4096
   });
 
   const content = response.choices[0]?.message?.content;

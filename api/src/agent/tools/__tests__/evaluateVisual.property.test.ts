@@ -181,3 +181,211 @@ describe('evaluateVisual Property Tests', () => {
     );
   });
 });
+
+
+/**
+ * Property-based tests for Contextual Evaluation
+ *
+ * **Feature: intelligent-agent-refinement, Property 8: Evaluation Context Completeness**
+ */
+describe('evaluateVisual Contextual Evaluation Property Tests', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Arbitrary for valid Python code (non-whitespace)
+  const validCodeArbitrary = fc.constantFrom(
+    'Box(50, 30, 20)',
+    'Cylinder(10, 50)',
+    'Sphere(25)',
+    'with BuildPart() as part:\n    Box(50, 30, 20)',
+    'from build123d import *\nBox(10, 10, 10)'
+  );
+
+  // Arbitrary for valid prompts (non-whitespace)
+  const validPromptArbitrary = fc.constantFrom(
+    'create a box',
+    'make a cylinder',
+    'build a sphere',
+    'design a cube',
+    'generate a model'
+  );
+
+  // Arbitrary for refinement evaluation inputs
+  const refinementInputArbitrary = fc.record({
+    code: validCodeArbitrary,
+    prompt: validPromptArbitrary,
+    isRefinement: fc.constant(true),
+    intendedChanges: fc.array(fc.constantFrom('make it bigger', 'add a hole', 'change the shape'), { minLength: 1, maxLength: 3 }),
+    preservedAspects: fc.array(fc.constantFrom('overall shape', 'proportions', 'style'), { minLength: 1, maxLength: 3 }),
+    previousImages: fc.option(
+      fc.array(fc.constantFrom('base64image1', 'base64image2', 'base64image3'), { minLength: 1, maxLength: 3 }),
+      { nil: undefined }
+    )
+  });
+
+  /**
+   * Property 8: Evaluation Context Completeness
+   *
+   * For any refinement evaluation (where isRefinement === true), the evaluation input
+   * SHALL include intendedChanges, preservedAspects, and reference images when available.
+   *
+   * **Validates: Requirements 3.4, 4.1, 4.4**
+   */
+  it('Property 8: Refinement evaluation includes context fields', () => {
+    fc.assert(
+      fc.asyncProperty(refinementInputArbitrary, async (input) => {
+        // Clear mocks for each iteration
+        vi.clearAllMocks();
+        
+        // Setup mocks for successful evaluation
+        mockRenderCode.mockResolvedValue({
+          success: true,
+          files: [{ filename: 'evaluate.stl', content: 'stlcontent' }],
+          message: 'Success'
+        });
+        mockRenderStlToImages.mockResolvedValue([
+          { angle: 'front', content: 'image1' },
+          { angle: 'top', content: 'image2' },
+          { angle: 'isometric', content: 'image3' }
+        ]);
+        mockEvaluateModel.mockResolvedValue({
+          score: 8,
+          issues: [],
+          suggestions: [],
+          looksCorrect: true
+        });
+
+        // Call with refinement context
+        const result = await evaluateVisualCore(input);
+
+        // Verify the evaluation was called
+        expect(mockEvaluateModel).toHaveBeenCalled();
+
+        // Get the prompt that was passed to evaluateModel
+        const callArgs = mockEvaluateModel.mock.calls[0];
+        const evaluationPrompt = callArgs[0];
+
+        // For refinement evaluations, the prompt should include context
+        expect(evaluationPrompt).toContain('INTENDED CHANGES');
+        expect(evaluationPrompt).toContain('PRESERVED ASPECTS');
+        expect(evaluationPrompt).toContain('REFINEMENT');
+
+        // Verify intended changes are in the prompt
+        for (const change of input.intendedChanges) {
+          expect(evaluationPrompt).toContain(change);
+        }
+
+        // Verify preserved aspects are in the prompt
+        for (const aspect of input.preservedAspects) {
+          expect(evaluationPrompt).toContain(aspect);
+        }
+
+        return true;
+      }),
+      { numRuns: 5 }
+    );
+  });
+
+  /**
+   * Property: Non-refinement evaluations don't include refinement context
+   */
+  it('Non-refinement evaluations use original prompt', () => {
+    fc.assert(
+      fc.asyncProperty(
+        fc.record({
+          code: validCodeArbitrary,
+          prompt: validPromptArbitrary,
+          isRefinement: fc.constant(false)
+        }),
+        async (input) => {
+          // Clear mocks for each iteration
+          vi.clearAllMocks();
+          
+          // Setup mocks
+          mockRenderCode.mockResolvedValue({
+            success: true,
+            files: [{ filename: 'evaluate.stl', content: 'stlcontent' }],
+            message: 'Success'
+          });
+          mockRenderStlToImages.mockResolvedValue([
+            { angle: 'front', content: 'image1' }
+          ]);
+          mockEvaluateModel.mockResolvedValue({
+            score: 8,
+            issues: [],
+            suggestions: [],
+            looksCorrect: true
+          });
+
+          await evaluateVisualCore(input);
+
+          // Get the prompt that was passed to evaluateModel
+          const callArgs = mockEvaluateModel.mock.calls[0];
+          const evaluationPrompt = callArgs[0];
+
+          // Non-refinement should use original prompt without additions
+          expect(evaluationPrompt).toBe(input.prompt);
+          expect(evaluationPrompt).not.toContain('INTENDED CHANGES');
+          expect(evaluationPrompt).not.toContain('PRESERVED ASPECTS');
+
+          return true;
+        }
+      ),
+      { numRuns: 5 }
+    );
+  });
+
+  /**
+   * Property: Previous images are logged when provided
+   */
+  it('Previous images are processed when provided', () => {
+    fc.assert(
+      fc.asyncProperty(
+        fc.record({
+          code: validCodeArbitrary,
+          prompt: validPromptArbitrary,
+          isRefinement: fc.constant(true),
+          intendedChanges: fc.array(fc.constantFrom('make it bigger', 'add a hole'), { minLength: 1, maxLength: 3 }),
+          preservedAspects: fc.array(fc.constantFrom('overall shape', 'proportions'), { minLength: 1, maxLength: 3 }),
+          previousImages: fc.array(fc.constantFrom('base64image1', 'base64image2'), { minLength: 1, maxLength: 3 })
+        }),
+        async (input) => {
+          // Clear mocks for each iteration
+          vi.clearAllMocks();
+          
+          // Setup mocks
+          mockRenderCode.mockResolvedValue({
+            success: true,
+            files: [{ filename: 'evaluate.stl', content: 'stlcontent' }],
+            message: 'Success'
+          });
+          mockRenderStlToImages.mockResolvedValue([
+            { angle: 'front', content: 'image1' }
+          ]);
+          mockEvaluateModel.mockResolvedValue({
+            score: 8,
+            issues: [],
+            suggestions: [],
+            looksCorrect: true
+          });
+
+          const result = await evaluateVisualCore(input);
+
+          // Evaluation should succeed
+          expect(result.success).toBe(true);
+
+          // evaluateModel should have been called
+          expect(mockEvaluateModel).toHaveBeenCalled();
+
+          return true;
+        }
+      ),
+      { numRuns: 5 }
+    );
+  });
+});

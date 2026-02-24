@@ -106,6 +106,16 @@ export interface ErrorMessage extends BaseMessage {
   code?: string;
 }
 
+/**
+ * Agent question/clarification message
+ */
+export interface AgentQuestionMessage extends BaseMessage {
+  type: 'agent-question';
+  content: string;
+  requiresResponse?: boolean;
+  messageType?: 'clarifying_question' | 'info' | 'warning';
+}
+
 // =============================================================================
 // Union Type
 // =============================================================================
@@ -122,7 +132,8 @@ export type ChatMessage =
   | CodeMessage
   | PreviewImageMessage
   | CompleteMessage
-  | ErrorMessage;
+  | ErrorMessage
+  | AgentQuestionMessage;
 
 /**
  * All possible message type values
@@ -226,6 +237,15 @@ export interface SerializedErrorMessage {
   code?: string;
 }
 
+export interface SerializedAgentQuestionMessage {
+  id: string;
+  type: 'agent-question';
+  timestamp: string;
+  content: string;
+  requiresResponse?: boolean;
+  messageType?: 'clarifying_question' | 'info' | 'warning';
+}
+
 /**
  * Union type for all serialized chat message variants
  */
@@ -238,7 +258,8 @@ export type SerializedChatMessage =
   | SerializedCodeMessage
   | SerializedPreviewImageMessage
   | SerializedCompleteMessage
-  | SerializedErrorMessage;
+  | SerializedErrorMessage
+  | SerializedAgentQuestionMessage;
 
 /**
  * localStorage schema for chat persistence
